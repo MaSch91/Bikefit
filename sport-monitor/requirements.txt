@@ -1,6 +1,8 @@
 fastapi==0.169.0
 uvicorn==0.58.0
 garminconnect==0.3.23
-cryptography==51.0.1
+cryptography==51.0.1; sys_platform != "darwin" or platform_machine != "x86_64"
+# Für Macs mit Intel-Chip gibt es keine neueren fertigen Pakete.
+cryptography==48.0.1; sys_platform == "darwin" and platform_machine == "x86_64"
 defusedxml==0.7.1
 tzdata==2026.6; sys_platform == "win32"
