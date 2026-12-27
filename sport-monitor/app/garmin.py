@@ -18,7 +18,7 @@ from garminconnect import (Garmin, GarminConnectAuthenticationError, GarminConne
 from garminconnect.exceptions import GarminConnectNotFoundError
 
 from .apple import bedtime
-from .metrics import decoupling, one_rep_max
+from .metrics import decoupling, downsample, one_rep_max
 
 log = logging.getLogger("sport.garmin")
 SOURCE = "garmin"
@@ -223,9 +223,10 @@ class GarminSync:
     def _details(self, client):
         """Lädt Verlaufsdaten und Kraftsätze nach, neueste zuerst und je Lauf begrenzt."""
         with self.db.conn() as c:
-            rows = c.execute("""SELECT ext_id, sport, duration, data FROM activities
-                WHERE source='garmin' AND detail IS NULL AND
-                  (sport='strength' OR (sport IN ('ride','run') AND duration>=2400))
+            rows = c.execute("""SELECT a.ext_id, sport, duration FROM activities a
+                LEFT JOIN streams s ON s.source=a.source AND s.ext_id=a.ext_id
+                WHERE a.source='garmin' AND ((sport='strength' AND detail IS NULL)
+                  OR (sport IN ('ride','run') AND s.ext_id IS NULL))
                 ORDER BY start_utc DESC LIMIT ?""", (DETAILS_PER_RUN,)).fetchall()
         for r in rows:
             if r["sport"] == "strength":
@@ -233,10 +234,12 @@ class GarminSync:
                 detail = parse_sets(raw)
             else:
                 raw = self._optional("Verlaufsdaten", client.get_activity_details, r["ext_id"], 2000, 0)
-                detail = parse_streams(raw, r["sport"])
+                detail, stream = parse_streams(raw, r["sport"], r["duration"])
             if raw is None:
                 continue  # beim nächsten Lauf erneut versuchen
             self._store_detail(r["ext_id"], detail)
+            if r["sport"] != "strength":
+                self.db.put_stream(SOURCE, r["ext_id"], stream)
 
     def _store_detail(self, ext_id, detail):
         with self.db.conn() as c:
@@ -352,11 +355,21 @@ def parse_readiness(raw):
     return [(day, "readiness", score) for day, (_, score) in first.items()]
 
 
-def parse_streams(raw, sport):
+STREAMS = {"t": ("sumElapsedDuration", "sumDuration"), "dist": ("sumDistance",), "hr": ("directHeartRate",),
+           "power": ("directPower",), "speed": ("directSpeed",), "elevation": ("directElevation",),
+           "cadence": ("directBikeCadence", "directDoubleCadence")}
+
+
+def parse_streams(raw, sport, duration):
+    """Gibt (abgeleitete Werte, verkleinerte Verläufe) zurück."""
     pts = parse_activity_detail_metrics(raw or {})
     out_key = "directPower" if sport == "ride" else "directSpeed"
-    value = decoupling([(p.get(out_key), p.get("directHeartRate")) for p in pts])
-    return {"decoupling": value}
+    # Unter 40 Minuten sagt die Entkopplung wenig aus.
+    value = decoupling([(p.get(out_key), p.get("directHeartRate")) for p in pts]) if duration >= 2400 else None
+    series = {name: [next((p[k] for k in keys if p.get(k) is not None), None) for p in pts]
+              for name, keys in STREAMS.items()}
+    stream = downsample(series)
+    return {"decoupling": value}, stream if "t" in stream else {}
 
 
 def parse_sets(raw):

@@ -13,7 +13,7 @@ class Config:
     cookie_secure: bool = True
     demo: bool = False
     sync_hours: float = 3
-    backfill_days: int = 365
+    backfill_days: int = 730
     max_upload_mb: int = 2048
 
     @property
@@ -36,6 +36,6 @@ def load() -> Config:
         cookie_secure=env.get("COOKIE_SECURE", "1") != "0",
         demo=env.get("DEMO", "0") == "1",
         sync_hours=float(env.get("SYNC_HOURS", "3")),
-        backfill_days=int(env.get("BACKFILL_DAYS", "365")),
+        backfill_days=int(env.get("BACKFILL_DAYS", "730")),
         max_upload_mb=int(env.get("MAX_UPLOAD_MB", "2048")),
     )

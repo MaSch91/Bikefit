@@ -196,6 +196,18 @@ def decoupling(samples):
     return (first - second) / first * 100
 
 
+def downsample(series, points=500):
+    """Mittelt Verläufe auf höchstens so viele Stützstellen. series: {name: liste}, Lücken bleiben None."""
+    n = max((len(v) for v in series.values()), default=0)
+    size = max(1, math.ceil(n / points))
+    out = {}
+    for key, values in series.items():
+        groups = [[v for v in values[i:i + size] if v is not None] for i in range(0, n, size)]
+        if any(groups):
+            out[key] = [round(mean(g), 2) if g else None for g in groups]
+    return out
+
+
 def one_rep_max(weight, reps):
     """Epley. Über 12 Wiederholungen zu ungenau, dann kein Wert."""
     if not weight or not reps or reps > 12:

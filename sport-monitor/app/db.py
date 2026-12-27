@@ -21,6 +21,9 @@ CREATE TABLE IF NOT EXISTS activities(
   detail TEXT,
   PRIMARY KEY(source, ext_id));
 CREATE INDEX IF NOT EXISTS ix_act_start ON activities(start_utc);
+CREATE TABLE IF NOT EXISTS streams(
+  source TEXT, ext_id TEXT, data TEXT NOT NULL, PRIMARY KEY(source, ext_id));
+CREATE TABLE IF NOT EXISTS habit_log(date TEXT, habit TEXT, PRIMARY KEY(date, habit));
 CREATE TABLE IF NOT EXISTS thresholds(
   valid_from TEXT PRIMARY KEY, ftp REAL, lthr REAL, max_hr REAL,
   run_pace REAL, swim_css REAL, origin TEXT NOT NULL DEFAULT 'manuell');
@@ -98,6 +101,23 @@ class DB:
             r["data"] = json.loads(r["data"])
             r["detail"] = json.loads(r["detail"]) if r["detail"] else None
         return dedupe(rows)
+
+    def put_stream(self, source, ext_id, data):
+        with self.conn() as c:
+            c.execute("INSERT OR REPLACE INTO streams VALUES(?,?,?)", (source, ext_id, json.dumps(data)))
+
+    def stream(self, source, ext_id):
+        with self.conn() as c:
+            row = c.execute("SELECT data FROM streams WHERE source=? AND ext_id=?", (source, ext_id)).fetchone()
+        return json.loads(row[0]) if row else None
+
+    def habit_log(self):
+        """{datum: [gewohnheit, ...]} mit allen gesetzten Haken."""
+        out = {}
+        with self.conn() as c:
+            for d, name in c.execute("SELECT date, habit FROM habit_log ORDER BY date"):
+                out.setdefault(d, []).append(name)
+        return out
 
     def thresholds(self):
         with self.conn() as c:

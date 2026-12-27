@@ -43,7 +43,7 @@ muss Garmin neu verbunden werden. Für Backups die Volume-Snapshots des Anbieter
 
 **Garmin:** im Bereich "Daten" anmelden, auch mit MFA. Das Passwort wird nicht gespeichert, die
 Tokens liegen verschlüsselt in der Datenbank. Zuerst kommen die letzten 14 Tage, dann rückwärts
-ein Jahr. Garmin vergibt die offizielle API nur an Firmen, deshalb läuft der Zugang über die
+zwei Jahre (für den Jahresvergleich, einstellbar über `BACKFILL_DAYS`). Garmin vergibt die offizielle API nur an Firmen, deshalb läuft der Zugang über die
 inoffizielle Bibliothek `garminconnect`. Bricht er nach einer Änderung bei Garmin ab, hilft meist
 eine neuere Version in `requirements.txt`.
 
@@ -65,6 +65,10 @@ Liefern beide Quellen denselben Wert, zählt Garmin. Überlappende Einheiten zä
 | Sinnvolle Last heute | Spanne, in der ACWR zwischen 0,8 und 1,3 bleibt. Unter 60 Recovery sinkt die Obergrenze auf 60 %, unter 35 auf höchstens 25 |
 | Formplaner | dieselbe CTL- und ATL-Rechnung, 14 Tage mit geplanter Last fortgeschrieben |
 | Was deine Erholung bewegt | HRV und Ruhepuls an Tagen mit viel gegen wenig Schlaf, Vortageslast und nach Einschlafzeit, 180 Tage. Angezeigt nur bei klarem Unterschied (t ≥ 3), kein Beweis für eine Ursache |
+| Frühwarnung | HRV-Schnitt mindestens 3 Tage unter dem Normalbereich, Ruhepuls 3 Schläge über der Basis, ACWR über 1,3, Form unter −30, Monotonie über 2, drei kurze Nächte, Effizienz lockerer Einheiten ±4 % gegen die sechs Wochen davor, neue Jahresbestleistung über 5 oder 20 Minuten |
+| Weg zum Ziel | Phasen rückwärts vom Renntag (Tapering 2 bis 3 Wochen, Wettkampfphase 6, Aufbau 8, davor Grundlage). Die Last steigt linear, höchstens 5 % der heutigen Last pro Woche, jede vierte Woche ist leichter |
+| Gewohnheiten | HRV am Morgen nach Tagen mit gegen ohne Haken, ab je 15 Tagen und nur bei klarem Unterschied |
+| Verlauf einer Einheit | Rad und Laufen von Garmin, auf höchstens 500 Punkte gemittelt. Zonen ab 60, 70, 80 und 90 % des Maximalpulses |
 | Zielzeiten | Riegel-Formel, Schwellenpace gilt als Tempo für eine Stunde |
 | HRV-Normalbereich | 60-Tage-Mittel ± halbe Standardabweichung, logarithmiert |
 | Schlafdefizit | fehlende Stunden der letzten 14 Tage |

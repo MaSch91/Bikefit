@@ -108,14 +108,14 @@ export function timeChart(o) {
 
   // Legende und Ablesung in einem: zeigt den letzten Stand oder den Tag unter dem Zeiger.
   const when = h('span', { class: 'when' }), cells = L.map(l => ({ l, b: h('b') }));
-  const readout = h('div', { class: 'readout' }, cells.map(c => h('span', {}, h('i', { class: c.l.type === 'bars' || c.l.type === 'band' || c.l.type === 'range' ? 'box' : c.l.type === 'dots' || c.l.type === 'faint' ? 'pt' : '', style: `background:${c.l.color}${c.l.type === 'band' || c.l.type === 'faint' ? ';opacity:.5' : ''}` }), c.l.name, c.b)), when);
+  const readout = h('div', { class: 'readout' }, cells.map(c => h('span', {}, h('i', { class: c.l.type === 'bars' || c.l.type === 'band' || c.l.type === 'range' ? 'box' : c.l.type === 'dots' || c.l.type === 'faint' ? 'pt' : c.l.dash ? 'dash' : '', style: `${c.l.dash ? 'border-color' : 'background'}:${c.l.color}${c.l.type === 'band' || c.l.type === 'faint' ? ';opacity:.5' : ''}` }), c.l.name, c.b)), when);
   const show = p => !p ? '–' : p.v == null ? `${fmt(p.lo)} bis ${fmt(p.hi)}` : fmt(p.v);
   const at = (l, t) => l.pts.find(p => t >= p.t && t < p.t + unit);
-  const latest = Math.max(...L.flatMap(l => l.pts.map(p => p.t)));
+  const latest = o.at ? dnum(o.at) : Math.max(...L.flatMap(l => l.pts.map(p => p.t)));
   const read = t => {
     const T = t ?? latest;
-    for (const c of cells) c.b.textContent = show(at(c.l, T) || (t == null ? c.l.pts.at(-1) : null) || (c.l.type === 'bars' ? { v: 0 } : null));
-    when.textContent = unit > 1 ? `Woche ab ${day(iso(T - (T - 4) % 7))}` + (bars.length > 1 ? `, gesamt ${fmt(totals.get(T - (T - 4) % 7) || 0)}` : '') : (t == null ? 'zuletzt ' : '') + day(iso(T), t == null ? {} : full);
+    for (const c of cells) c.b.textContent = show(at(c.l, T) || (t == null && !o.at ? c.l.pts.at(-1) : null) || (c.l.type === 'bars' ? { v: 0 } : null));
+    when.textContent = unit > 1 ? `Woche ab ${day(iso(T - (T - 4) % 7))}` + (bars.length > 1 ? `, gesamt ${fmt(totals.get(T - (T - 4) % 7) || 0)}` : '') : (t == null ? (o.at ? 'Stand ' : 'zuletzt ') : '') + day(iso(T), t == null ? {} : full);
   };
   read(null);
 
@@ -135,7 +135,7 @@ export function timeChart(o) {
       range: l => { const bw = Math.min(14, Math.max(1.5, step - 2)); l.pts.forEach(p => g.append(s('rect', { x: x(p.t) - bw / 2, width: bw, y: Math.min(y(p.lo), y(p.hi)), height: Math.abs(y(p.hi) - y(p.lo)), rx: Math.min(4, bw / 2), fill: l.color }))); },
       line: l => runs(l).forEach(r => {
         if (l.fill) g.append(s('path', { d: `M${x(r[0].t)},${y(Math.max(0, lo))}L` + r.map(P).join('L') + `L${x(r.at(-1).t)},${y(Math.max(0, lo))}Z`, fill: l.color, opacity: .13 }));
-        g.append(r.length > 1 ? s('path', { d: 'M' + r.map(P).join('L'), class: 'line', stroke: l.color }) : s('circle', { cx: x(r[0].t), cy: y(r[0].v), r: 2.5, fill: l.color }));
+        g.append(r.length > 1 ? s('path', { d: 'M' + r.map(P).join('L'), class: 'line' + (l.dash ? ' ahead' : ''), stroke: l.color }) : s('circle', { cx: x(r[0].t), cy: y(r[0].v), r: 2.5, fill: l.color }));
       }),
       faint: l => l.pts.forEach(p => g.append(s('circle', { cx: x(p.t), cy: y(p.v), r: 2, fill: l.color, opacity: .4 }))),
       dots: l => l.pts.forEach(p => g.append(s('circle', { cx: x(p.t), cy: y(p.v), r: 4.5, fill: l.color, class: 'ring' }))),
@@ -333,5 +333,49 @@ export function planner({ days, plan, simulate, change }) {
     });
     lines.style.pointerEvents = 'none'; g.append(lines); paint();
     return g;
+  }, { class: 'plot' });
+}
+
+/** Verläufe einer Einheit untereinander auf gemeinsamer Zeitachse. Ziehen markiert einen Abschnitt.
+    lanes: {name, values, fmt, color, flip, fill, lines: [{v, name}]}, pick(i, j) oder pick(null). */
+export function streams({ t, lanes, label, pick }) {
+  const n = t.length, q = (list, p) => list[Math.max(0, Math.min(list.length - 1, Math.floor(p * list.length)))];
+  const L = lanes.map(l => { const v = l.values.filter(x => x != null).sort((a, b) => a - b); let lo = q(v, .01), hi = q(v, .995); if (hi - lo < (l.min || 0)) { const m = (hi + lo) / 2; lo = m - l.min / 2; hi = m + l.min / 2; } if (hi === lo) hi = lo + 1; return { ...l, lo, hi }; });
+  let sel = null;
+  return responsive(W => {
+    const LH = W < 600 ? 72 : 88, GAP = 30, X0 = 2, w = W - 4, H = L.length * (LH + GAP) + 22, x = i => X0 + w * t[i] / t[n - 1];
+    const g = s('svg', { viewBox: `0 0 ${W} ${H}`, height: H, tabindex: 0, role: 'img', 'aria-label': 'Verlauf der Einheit. Pfeiltasten bewegen den Zeiger, mit Umschalttaste markieren sie einen Abschnitt.' }), values = [];
+    const brush = s('rect', { y: 0, height: H - 22, class: 'brush', width: 0 }); g.append(brush);
+    L.forEach((l, k) => {
+      const top = k * (LH + GAP) + GAP, y = v => { const f = (Math.max(l.lo, Math.min(l.hi, v)) - l.lo) / (l.hi - l.lo); return top + LH * (l.flip ? f : 1 - f); };
+      g.append(s('line', { x1: X0, x2: W - 2, y1: top + LH, y2: top + LH, class: 'grid' }));
+      for (const r of l.lines || []) if (r.v > l.lo && r.v < l.hi) g.append(s('line', { x1: X0, x2: W - 2, y1: y(r.v), y2: y(r.v), class: 'zoneline' }), s('text', { x: W - 4, y: y(r.v) - 3, 'text-anchor': 'end', class: 'ref' }, r.name));
+      const runs = []; let cur = null; l.values.forEach((v, i) => { if (v == null) { cur = null; return; } if (!cur) runs.push(cur = []); cur.push(`${x(i).toFixed(1)},${y(v).toFixed(1)}`); });
+      for (const r of runs) { if (l.fill) g.append(s('path', { d: `M${r[0].split(',')[0]},${top + LH}L${r.join('L')}L${r.at(-1).split(',')[0]},${top + LH}Z`, fill: l.color, opacity: .22 })); g.append(s('path', { d: 'M' + r.join('L'), class: 'line thin', stroke: l.color })); }
+      const name = s('text', { x: X0, y: top - 10, class: 'lane' }, l.name), val = s('tspan', { dx: 8, class: 'laneval' }); name.append(val); g.append(name);
+      const mark = s('circle', { r: 4.5, fill: l.color, class: 'ring', style: 'display:none' }); values.push({ l, val, mark, y });
+    });
+    const steps = [300, 600, 900, 1200, 1800, 3600, 7200].find(v => t[n - 1] / v <= w / 70) || 7200;
+    for (let v = steps; v < t[n - 1] * .97; v += steps) g.append(s('text', { x: X0 + w * v / t[n - 1], y: H - 4, 'text-anchor': 'middle' }, label(v)));
+    const line = s('line', { y1: 8, y2: H - 22, class: 'cursor', style: 'display:none' }); g.append(line, ...values.map(v => v.mark));
+    let cur = 0, start = null;
+    const go = i => { cur = i; line.style.display = ''; line.setAttribute('x1', x(i)); line.setAttribute('x2', x(i)); for (const v of values) { const z = v.l.values[i]; v.val.textContent = z == null ? '–' : v.l.fmt(z); v.mark.style.display = z == null ? 'none' : ''; if (z != null) { v.mark.setAttribute('cx', x(i)); v.mark.setAttribute('cy', v.y(z)); } } if (values[0]) values[0].val.textContent += `  bei ${label(t[i])}`; };
+    const off = () => { line.style.display = 'none'; for (const v of values) { v.mark.style.display = 'none'; v.val.textContent = ''; } };
+    const paint = () => { brush.setAttribute('width', sel ? x(sel[1]) - x(sel[0]) : 0); if (sel) brush.setAttribute('x', x(sel[0])); };
+    const choose = (i, j) => { sel = Math.abs(j - i) >= 3 ? [Math.min(i, j), Math.max(i, j)] : null; paint(); pick(sel); };
+    const at = e => { const v = (e.clientX - g.getBoundingClientRect().left - X0) / w * t[n - 1]; let a = 0, b = n - 1; while (b - a > 1) { const m = (a + b) >> 1; if (t[m] <= v) a = m; else b = m; } return v - t[a] < t[b] - v ? a : b; };
+    g.addEventListener('pointerdown', e => { if (e.button === 0) { start = at(e); g.setPointerCapture(e.pointerId); } });
+    g.addEventListener('pointermove', e => { const i = at(e); go(i); if (start != null && Math.abs(i - start) >= 3) choose(start, i); });
+    g.addEventListener('pointerup', e => { if (start != null && Math.abs(at(e) - start) < 3 && sel) choose(0, 0); start = null; });
+    g.addEventListener('pointercancel', () => { start = null; });
+    g.addEventListener('pointerleave', () => { if (start == null) off(); }); g.addEventListener('blur', off);
+    let anchor = null;
+    g.addEventListener('keydown', e => {
+      if (e.key === 'Escape') { anchor = null; return choose(0, 0); }
+      const d = { ArrowLeft: -1, ArrowRight: 1 }[e.key]; if (!d) return; e.preventDefault();
+      if (e.shiftKey) anchor ??= cur; else anchor = null;
+      go(Math.max(0, Math.min(n - 1, cur + d * Math.max(1, Math.round(n / 100))))); if (e.shiftKey) choose(anchor, cur);
+    });
+    paint(); return g;
   }, { class: 'plot' });
 }

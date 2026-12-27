@@ -3,7 +3,7 @@ from collections import defaultdict
 from datetime import timedelta
 from statistics import median
 
-from . import metrics as m
+from . import alerts, metrics as m
 
 HISTORY_DAYS = 430
 DAILY_FIELDS = ["sleep_deep_h", "sleep_rem_h", "sleep_light_h", "sleep_awake_h", "sleep_score", "bedtime",
@@ -101,6 +101,21 @@ def insights(rows):
     return out
 
 
+def habit_effects(names, log, rows):
+    """HRV am Morgen nach Tagen mit Haken gegen Tage ohne. Zählt erst ab dem ersten Haken."""
+    out = {}
+    for name in names:
+        first = min((d for d, done in log.items() if name in done), default=None)
+        if not first:
+            continue
+        pairs = [(1 if name in log.get(a["date"], ()) else 0, b["hrv"])
+                 for a, b in zip(rows, rows[1:]) if a["date"] >= first and b["hrv"] is not None]
+        found = m.group_difference(pairs, 0.5)
+        if found:
+            out[name] = found
+    return out
+
+
 def tidy(value):
     """Rundet für die Übertragung, mehr als drei Stellen zeigt die Oberfläche nirgends."""
     if isinstance(value, float):
@@ -136,12 +151,21 @@ def dashboard(db, today):
     start = (today - timedelta(days=HISTORY_DAYS - 1)).isoformat()
     peak = max((a["max_hr"] or 0 for a in acts), default=0) or None
     now = rows[-1]
+    names, log = db.get("habits", []), db.habit_log()
+    # Für den Jahresvergleich reichen wenige Spalten, dafür zwei volle Kalenderjahre.
+    last_year = f"{today.year - 1}-01-01"
     return tidy({
         "empty": False, "today": end, "first": first, "sleep_need": need, "hrv_kind": hrv_kind,
         "thresholds": m.thresholds_for(end, history, peak),
         "target": m.load_target([f["load"] for f in fit[:-1]], now["score"]),
         "advice": ADVICE,
         "insights": insights(rows),
+        "alerts": alerts.find(rows, acts, need),
+        "goal": db.get("goal"),
+        "habits": {"names": names, "log": {d: v for d, v in log.items() if d >= start},
+                   "effects": habit_effects(names, log, rows)},
+        "years": [[a["date"], a["sport"], a["duration"], a["distance"] or 0, a["elevation"] or 0]
+                  for a in acts if a["date"] >= last_year],
         "days": [r for r in rows if r["date"] >= start],
         "activities": [a for a in acts if a["date"] >= start],
     })

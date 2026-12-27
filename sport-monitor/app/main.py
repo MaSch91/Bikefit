@@ -12,6 +12,7 @@ import threading
 import time
 from datetime import date, datetime
 from pathlib import Path
+from typing import Annotated, Literal
 from zipfile import BadZipFile
 from zoneinfo import ZoneInfo
 
@@ -22,7 +23,7 @@ from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.staticfiles import StaticFiles
 from garminconnect import (GarminConnectAuthenticationError, GarminConnectConnectionError,
                            GarminConnectTooManyRequestsError)
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StringConstraints
 from xml.etree.ElementTree import ParseError
 
 from . import analysis, apple, config
@@ -56,6 +57,26 @@ class Thresholds(BaseModel):
     max_hr: float | None = Field(None, ge=100, le=230)
     run_pace: float | None = Field(None, ge=120, le=900)
     swim_css: float | None = Field(None, ge=45, le=300)
+
+
+class Goal(BaseModel):
+    name: str = Field(min_length=1, max_length=60)
+    date: date
+    sport: Literal["run", "ride", "swim", "tri"]
+    km: float | None = Field(None, gt=0, le=1000)
+    target_s: float | None = Field(None, ge=30, le=200 * 3600)
+    best_s: float | None = Field(None, ge=30, le=200 * 3600)
+    target_ctl: float | None = Field(None, ge=5, le=250)
+
+
+class Habits(BaseModel):
+    names: list[Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=40)]] = Field(max_length=6)
+
+
+class Tick(BaseModel):
+    date: date
+    habit: str = Field(max_length=40)
+    done: bool
 
 
 class SleepNeed(BaseModel):
@@ -152,6 +173,10 @@ def create_app(cfg=None, garmin_factory=None):
     @app.get("/api/dashboard")
     def dashboard():
         return analysis.dashboard(db, datetime.now(ZoneInfo(cfg.timezone)).date())
+
+    @app.get("/api/stream/{source}/{ext_id}")
+    def stream(source: str, ext_id: str):
+        return db.stream(source, ext_id) or {}
 
     @app.get("/api/state")
     def state():
@@ -268,6 +293,35 @@ def create_app(cfg=None, garmin_factory=None):
             import_state["running"] = False
             raise
         threading.Thread(target=run_import, args=(path,), daemon=True).start()
+        return {"ok": True}
+
+    # ---------- Ziel und Gewohnheiten ----------
+    # In der Demo erlaubt: Sie hat eine eigene Datenbank, so lässt sich alles ausprobieren.
+
+    @app.post("/api/goal")
+    def save_goal(body: Goal):
+        db.set("goal", body.model_dump(mode="json"))
+        return {"ok": True}
+
+    @app.delete("/api/goal")
+    def delete_goal():
+        db.delete("goal")
+        return {"ok": True}
+
+    @app.post("/api/habits")
+    def save_habits(body: Habits):
+        db.set("habits", list(dict.fromkeys(body.names)))
+        return {"ok": True}
+
+    @app.post("/api/habits/tick")
+    def tick(body: Tick):
+        if body.habit not in db.get("habits", []):
+            raise HTTPException(404, "Diese Gewohnheit gibt es nicht mehr.")
+        with db.conn() as c:
+            if body.done:
+                c.execute("INSERT OR IGNORE INTO habit_log VALUES(?,?)", (body.date.isoformat(), body.habit))
+            else:
+                c.execute("DELETE FROM habit_log WHERE date=? AND habit=?", (body.date.isoformat(), body.habit))
         return {"ok": True}
 
     # ---------- Einstellungen ----------

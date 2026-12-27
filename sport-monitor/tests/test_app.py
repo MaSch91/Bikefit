@@ -7,7 +7,7 @@ import pytest
 from fastapi.testclient import TestClient
 from garminconnect import GarminConnectTooManyRequestsError
 
-from app import analysis, apple, garmin, metrics as m
+from app import alerts, analysis, apple, garmin, metrics as m
 from app.config import Config
 from app.db import DB
 from app.main import create_app
@@ -337,7 +337,7 @@ def test_demo_dashboard_is_complete(cfg):
     demo.seed(db, today)
     d = analysis.dashboard(db, today)
     json.dumps(d, allow_nan=False)
-    assert len(d["days"]) == 400 and d["days"][-1]["date"] == "2026-01-15"
+    assert len(d["days"]) == 430 and d["days"][-1]["date"] == "2026-01-15"
     assert 20 < d["days"][-1]["ctl"] < 120
     assert d["target"][0] <= d["target"][1]
     assert all(r["advice"] in d["advice"] for r in d["days"])
@@ -357,3 +357,82 @@ def test_load_target_keeps_ratio_and_respects_recovery():
 def test_insights_ignore_noise():
     assert m.group_difference([(i % 2, 50 + i % 7) for i in range(100)], 1) is None
     assert m.group_difference([(i % 2, 50 + 5 * (i % 2) + i % 3) for i in range(100)], 1)["diff"] == pytest.approx(5, abs=.2)
+
+
+# ---------- Frühwarnung, Ziel, Gewohnheiten, Verläufe ----------
+
+def day_row(i, **change):
+    row = {"date": (date(2026, 1, 1) + timedelta(days=i)).isoformat(), "hrv7": 55, "hrv_low": 50, "rhr": 48,
+           "rhr_base": 48, "acwr": 1.0, "form": 0, "monotony": 1.2, "sleep_h": 7.8}
+    return {**row, **change}
+
+
+def test_alerts_only_when_something_is_off():
+    calm = [day_row(i) for i in range(20)]
+    assert alerts.find(calm, [], 8) == []
+    two = calm[:18] + [day_row(i, hrv7=48) for i in (18, 19)]
+    assert alerts.find(two, [], 8) == []
+    three = calm[:17] + [day_row(i, hrv7=48) for i in (17, 18, 19)]
+    assert [a["title"] for a in alerts.find(three, [], 8)] == ["HRV seit 3 Tagen niedrig"]
+    both = calm[:17] + [day_row(i, hrv7=48, rhr=52, sleep_h=6) for i in (17, 18, 19)]
+    found = alerts.find(both, [], 8)
+    assert [a["level"] for a in found] == ["warn", "watch"] and "Infekt" in found[0]["text"]
+    assert "2:00 h" in found[1]["text"]
+
+
+def test_easy_drift_ignores_hard_sessions():
+    today = date(2026, 3, 1)
+
+    def run(ago, ef, factor=.8):
+        return {"date": (today - timedelta(days=ago)).isoformat(), "sport": "run", "ef": ef, "factor": factor, "curve": None}
+    old = [run(d, 1.40) for d in range(20, 50, 5)]
+    assert alerts.easy_drift(old + [run(2, 1.3), run(5, 1.3)], "run", today) is None
+    new = [run(2, 1.3), run(5, 1.3), run(8, 1.3), run(3, 1.9, .98)]
+    assert alerts.easy_drift(old + new, "run", today) == pytest.approx(-7.14, abs=.01)
+
+
+def test_goal_and_habits(client):
+    client.post("/api/login", json={"password": PW})
+    goal = {"name": "Marathon", "date": "2027-04-25", "sport": "run", "km": 42.195, "target_s": 12000}
+    assert client.post("/api/goal", json=goal).status_code == 200
+    assert client.post("/api/goal", json={**goal, "sport": "golf"}).status_code == 422
+    assert client.post("/api/habits", json={"names": ["Dehnen", " Dehnen ", "Lesen"]}).status_code == 200
+    assert client.post("/api/habits", json={"names": ["x"] * 7}).status_code == 422
+    tick = {"date": "2026-01-02", "habit": "Dehnen", "done": True}
+    assert client.post("/api/habits/tick", json=tick).status_code == 200
+    assert client.post("/api/habits/tick", json={**tick, "habit": "Fremd"}).status_code == 404
+    db = client.app.state.db
+    assert db.get("habits") == ["Dehnen", "Lesen"] and db.get("goal")["target_s"] == 12000
+    assert db.habit_log() == {"2026-01-02": ["Dehnen"]}
+    client.post("/api/habits/tick", json={**tick, "done": False})
+    assert db.habit_log() == {}
+    assert client.delete("/api/goal").status_code == 200 and db.get("goal") is None
+
+
+def test_streams_are_reduced_and_served(client):
+    keys = ["directHeartRate", "directSpeed", "sumElapsedDuration", "sumDistance", "directDoubleCadence"]
+    raw = {"metricDescriptors": [{"key": k, "metricsIndex": i} for i, k in enumerate(keys)],
+           "activityDetailMetrics": [{"metrics": [140 + i % 2, 3.0, float(i), 3.0 * i, None]} for i in range(1200)]}
+    detail, stream = garmin.parse_streams(raw, "run", 3000)
+    assert detail["decoupling"] == pytest.approx(0, abs=.1)
+    assert len(stream["t"]) == 400 and stream["t"][1] == 4 and "cadence" not in stream and "power" not in stream
+    assert garmin.parse_streams(raw, "run", 1200)[0]["decoupling"] is None
+    assert garmin.parse_streams({}, "run", 3000) == ({"decoupling": None}, {})
+    client.app.state.db.put_stream("garmin", "7", stream)
+    assert client.get("/api/stream/garmin/7").status_code == 401
+    client.post("/api/login", json={"password": PW})
+    assert client.get("/api/stream/garmin/7").json()["hr"][0] == pytest.approx(140.33, abs=.01)
+    assert client.get("/api/stream/garmin/8").json() == {}
+
+
+def test_garmin_loads_streams_once(db, cfg, fake, monkeypatch):
+    calls = []
+    monkeypatch.setattr(FakeGarmin, "get_activities_by_date", lambda s, a, b: [
+        {"activityId": int(b.replace("-", "")), "startTimeGMT": f"{b} 10:00:00", "duration": 1800.0,
+         "activityType": {"typeKey": "running"}}])
+    monkeypatch.setattr(FakeGarmin, "get_activity_details", lambda s, i, *a: calls.append(i) or {}, raising=False)
+    g = garmin.GarminSync(db, cfg, FakeGarmin)
+    g.connect("a", "b")
+    assert g.sync() and calls and len(calls) == len(set(calls))
+    before = len(calls)
+    assert g.sync() and len(calls) == before

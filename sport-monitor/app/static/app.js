@@ -1,54 +1,21 @@
 import { h, num, day, panel, makeTable, choice, timeChart, profile, scale, spark, calendar, curve, scatter, planner, hideTip, resetCharts } from './charts.js';
 import * as S from './stats.js';
+import { SPORT, COLORS, clock, pace, hours, time, signed, parsePace, api, form, field, action, whenLoggedOut, tile, formText, acwrText, zoneBar } from './ui.js';
+import { ziel, goalTeaser } from './goal.js';
+import { einheit } from './session.js';
 
 const root = document.getElementById('root');
-const SPORT = {
-  ride: ['Rad', 'var(--s1)', 'Radfahren'], run: ['Laufen', 'var(--s2)', 'Laufen'], swim: ['Schwimmen', 'var(--s3)', 'Schwimmen'],
-  strength: ['Kraft', 'var(--s4)', 'Kraft'], other: ['Sonstiges', 'var(--rest)', 'Sonstiges'],
-};
-const COLORS = Object.fromEntries(Object.entries(SPORT).map(([k, v]) => [k, v[1]]));
-const TABS = { heute: 'Heute', belastung: 'Belastung', erholung: 'Erholung', sport: 'Sportarten', einheiten: 'Einheiten', daten: 'Daten' };
+const TABS = { heute: 'Heute', ziel: 'Ziel', belastung: 'Belastung', erholung: 'Erholung', sport: 'Sportarten', einheiten: 'Einheiten', daten: 'Daten' };
 const RANGES = [[30, '30 Tage'], [90, '90 Tage'], [180, '6 Monate'], [365, '1 Jahr']];
 const MUSCLES = ['Beine', 'Rücken', 'Brust', 'Schultern', 'Arme', 'Rumpf', 'Sonstige'];
 const store = { get: k => { try { return localStorage.getItem(k); } catch { return null; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch { /* privater Modus */ } } };
 let span = +store.get('span') || 90, zoom = null, data, state, poll, focusRidge = false;
 let plan = null, planKind = 'keep';
 
-const route = () => { const [t, arg] = location.hash.slice(1).split('/'); return [TABS[t] ? t : 'heute', arg]; };
-const clock = sec => { const m = Math.round(sec / 60); return m < 60 ? `${m} min` : `${Math.floor(m / 60)}:${String(m % 60).padStart(2, '0')} h`; };
-const pace = sec => { if (sec == null) return '–'; const r = Math.round(sec), H = Math.floor(r / 3600), m = Math.floor(r / 60) % 60, x = String(r % 60).padStart(2, '0'); return H ? `${H}:${String(m).padStart(2, '0')}:${x}` : `${m}:${x}`; };
-const hours = v => v == null ? '–' : clock(v * 3600);
-const time = v => { const m = Math.round((((v % 24) + 24) % 24) * 60) % 1440; return `${Math.floor(m / 60)}:${String(m % 60).padStart(2, '0')}`; };
-time.steps = [1, 2, 3, 4, 6];
-const signed = (v, d = 0) => v == null ? '–' : (v > 0 && num(v, d) !== num(0, d) ? '+' : '') + num(v, d);
-const parsePace = t => { const m = /^\s*(\d{1,2}):(\d{2})\s*$/.exec(t); return m ? +m[1] * 60 + +m[2] : null; };
+const route = () => { const [t, arg] = decodeURIComponent(location.hash.slice(1)).split('/'); return [TABS[t] || t === 'einheit' ? t : 'heute', arg]; };
 const one = v => num(v, v % 1 ? 1 : 0);
 const hrvName = () => data.hrv_kind === 'hrv_rmssd' ? 'HRV (rMSSD)' : 'HRV (SDNN)';
 
-async function api(path, opt = {}) {
-  const init = { method: opt.method || (opt.json ? 'POST' : 'GET'), headers: {} };
-  if (opt.json) { init.body = JSON.stringify(opt.json); init.headers['Content-Type'] = 'application/json'; }
-  if (opt.body) init.body = opt.body;
-  let res;
-  try { res = await fetch('/api/' + path, init); } catch { throw new Error('Keine Verbindung zum Server.'); }
-  const out = await res.json().catch(() => ({}));
-  if (res.status === 401 && path !== 'login') { login(); throw new Error('Bitte anmelden.'); }
-  if (!res.ok) throw new Error(typeof out.detail === 'string' ? out.detail : 'Bitte die Eingaben prüfen.');
-  return out;
-}
-function form(fields, label, submit) {
-  const err = h('p', { class: 'err', role: 'alert' }), btn = h('button', { class: 'main' }, label);
-  return h('form', { async onsubmit(e) {
-    e.preventDefault(); btn.disabled = true; err.textContent = '';
-    try { await submit(Object.fromEntries(new FormData(e.target))); } catch (x) { err.textContent = x.message; }
-    btn.disabled = false;
-  } }, fields, err, h('div', {}, btn));
-}
-const field = (label, name, props = {}) => h('label', {}, label, h('input', { name, ...props }));
-function action(label, run, cls) {
-  const b = h('button', { class: cls, type: 'button', async onclick() { b.disabled = true; try { await run(); } catch (e) { alert(e.message); } b.disabled = false; } }, label);
-  return b;
-}
 function login() {
   clearTimeout(poll); hideTip();
   root.replaceChildren(h('main', { class: 'login' }, h('div', {}, h('h1', {}, 'Sport-Monitor'),
@@ -69,8 +36,8 @@ const zoomTo = (a, b) => { zoom = [a, b < data.today ? b : data.today]; render(t
 function render(keep) {
   const y = scrollY; resetCharts(); clearTimeout(poll);
   const [want, arg] = route(), t = data.empty ? 'daten' : want;
-  const views = { heute, belastung, erholung, sport, einheiten, daten };
-  const out = views[t](arg), nav = h('nav', { 'aria-label': 'Bereiche' }, Object.entries(TABS).map(([k, n]) => h('a', { href: '#' + k, 'aria-current': k === t && 'page', class: data.empty && k !== 'daten' && 'off' }, n)));
+  const views = { heute, belastung, erholung, sport, einheiten, daten, ziel: () => ziel(data, load), einheit: id => einheit(data, id) };
+  const out = views[t](arg), nav = h('nav', { 'aria-label': 'Bereiche' }, Object.entries(TABS).map(([k, n]) => h('a', { href: '#' + k, 'aria-current': (k === t || (t === 'einheit' && k === 'einheiten')) && 'page', class: data.empty && k !== 'daten' && 'off' }, n)));
   const top = h('header', {}, h('h1', {}, 'Sport-Monitor'), nav, h('button', { class: 'quiet', async onclick() { await api('logout', { method: 'POST' }); login(); } }, 'Abmelden'));
   const notes = [state.demo && h('p', { class: 'note' }, 'Demo mit erfundenen Beispieldaten'), !state.demo && state.garmin.needs_login && h('p', { class: 'note' }, 'Garmin verlangt eine neue Anmeldung. Das geht im Bereich Daten.')];
   const filter = ['belastung', 'erholung', 'sport', 'einheiten'].includes(t) && h('div', { class: 'filter' }, h('div', { class: 'choice', role: 'group', 'aria-label': 'Zeitraum' }, RANGES.map(([n, l]) => h('button', { 'aria-pressed': String(!zoom && n === span), onclick() { span = n; zoom = null; store.set('span', n); render(true); } }, l))),
@@ -84,9 +51,6 @@ function render(keep) {
   if (focusRidge) { focusRidge = false; requestAnimationFrame(() => requestAnimationFrame(() => root.querySelector('.ridge svg')?.focus({ preventScroll: true }))); }
 }
 
-const tile = (label, value, unit, sub, extra) => h('div', { class: 'tile' }, h('p', { class: 'label' }, label), h('p', { class: 'v' }, value, unit && value !== '–' && h('small', {}, ' ' + unit)), extra, sub && h('p', { class: 'sub' }, sub));
-const formText = v => v < -30 ? 'Stark ermüdet' : v < -10 ? 'Im Aufbau' : v <= 5 ? 'Ausgeglichen' : v <= 25 ? 'Frisch' : 'Sehr frisch, Fitness sinkt';
-const acwrText = v => v == null ? 'Ab 28 Tagen Verlauf' : v > 1.5 ? 'Stark erhöht' : v > 1.3 ? 'Erhöht' : v < .8 ? 'Niedrig' : 'Ausgewogen';
 const line = (name, color, key, days, extra) => ({ type: 'line', name, color, points: days.map(r => ({ d: r.date, v: r[key] })), ...extra });
 
 // ---------- Heute ----------
@@ -105,7 +69,7 @@ function heute(arg) {
     const rate = S.median(recent.filter(x => x.sport === main).map(x => x.load / x.duration * 3600)), [lo, hi] = data.target.map(v => Math.round(v / 5) * 5);
     target = h('p', { class: 'target' }, h('span', {}, 'Sinnvolle Last heute'), h('b', {}, hi < 10 ? 'Pause' : lo < 10 ? `bis ${hi}` : `${lo} bis ${hi}`), hi >= 10 && rate && h('span', {}, `Das sind ${lo < 10 ? 'höchstens' : clock(lo / rate * 3600) + ' bis'} ${clock(hi / rate * 3600)} ${main === 'ride' ? 'Rad' : 'Laufen'} in deinem üblichen Tempo.`));
   }
-  const done = acts.length > 0 && h('ul', { class: 'done-list' }, acts.map(x => h('li', {}, h('i', { style: `background:${COLORS[x.sport]}` }), h('span', {}, x.name || SPORT[x.sport][0]), h('b', {}, clock(x.duration)), h('span', {}, `Last ${num(x.load)}`))));
+  const done = acts.length > 0 && h('ul', { class: 'done-list' }, acts.map(x => h('li', {}, h('i', { style: `background:${COLORS[x.sport]}` }), h('a', { href: '#einheit/' + x.id }, x.name || SPORT[x.sport][0]), h('b', {}, clock(x.duration)), h('span', {}, `Last ${num(x.load)}`))));
   const band = h('div', { class: 'hero' },
     h('div', {},
       h('div', { class: 'daynav' }, h('button', { 'aria-label': 'Tag davor', disabled: i === 0, onclick: () => go(days[i - 1].date) }, '‹'), h('h2', {}, today ? 'Heute, ' : '', day(r.date, { weekday: today ? undefined : 'long', month: 'long' })), h('button', { 'aria-label': 'Tag danach', disabled: today, onclick: () => go(days[i + 1].date) }, '›'), !today && h('button', { class: 'back', onclick: () => go(data.today) }, 'Zu heute')),
@@ -121,6 +85,7 @@ function heute(arg) {
   const last28 = days.slice(Math.max(0, i - 27), i + 1), month = days[i - 28], share = S.zoneShare(S.within(data.activities, S.addDays(r.date, -27), r.date));
   return { band, ridge: h('div', {}, h('div', { class: 'wrap' }, readout), ridge), body: [
     h('p', { class: 'hint center' }, 'Der Berg vorn ist deine Fitness. Was dahinter herausragt, ist Ermüdung. Ein Klick wählt den Tag.'),
+    today && alertList(),
     h('div', { class: 'tiles' },
       tile('Diese Woche', num(week), usual && `von üblich ${num(usual)}`, usual && `${num(week / usual * 100)} % deiner normalen Wochenlast`, usual && h('div', { class: 'meter' }, h('i', { style: `width:${Math.min(100, week / usual * 100)}%` }))),
       tile('Form', signed(r.form), null, formText(r.form), spark(last28.map(x => x.form))),
@@ -128,11 +93,31 @@ function heute(arg) {
       tile('Akut zu chronisch', num(r.acwr, 2), null, acwrText(r.acwr), r.acwr != null && h('div', { class: 'zone' }, h('i', { style: `left:${Math.min(100, r.acwr / 2 * 100)}%` }))),
       tile('Schlafdefizit', hours(r.sleep_debt), null, 'Summe aus 14 Nächten', spark(last28.map(x => x.sleep_debt))),
       tile('Locker trainiert', share ? num(share[0] * 100) : '–', '%', share ? `Letzte 28 Tage, ${num(share[2] * 100)} % hart` : 'Pulszonen fehlen', share && zoneBar(share))),
+    h('div', { class: 'grid' }, goalTeaser(data), habits(r.date)),
     data.insights.length > 0 && [h('h2', {}, 'Was deine Erholung bewegt'), insightGrid(2)],
   ] };
 }
-const zoneBar = share => h('div', { class: 'zones' }, share.map((v, i) => h('i', { style: `flex:${v};background:var(--z${i + 1})` })));
-
+const LEVEL = { warn: 'Warnung', watch: 'Hinweis', good: 'Fortschritt' };
+function alertList() {
+  if (!data.alerts.length) return h('p', { class: 'calm' }, h('i', { class: 'mark good', 'aria-hidden': 'true' }), 'Keine Auffälligkeiten bei Erholung, Last und Effizienz.');
+  return h('ul', { class: 'alerts' }, data.alerts.map(a => h('li', {}, h('i', { class: 'mark ' + a.level, 'aria-hidden': 'true' }), h('div', {}, h('h3', {}, h('span', { class: 'sr' }, LEVEL[a.level] + ': '), a.title), h('p', {}, a.text)), h('a', { href: '#' + a.tab }, 'Ansehen'))));
+}
+/** Haken für den gewählten Tag, daneben die 14 Tage davor. */
+function habits(date) {
+  const { names, log, effects } = data.habits;
+  if (!names.length) return panel('Gewohnheiten', 'Hake täglich ab, was dir wichtig ist. Nach einigen Wochen siehst du, ob es sich in deiner HRV zeigt.', h('a', { href: '#daten' }, 'Gewohnheiten anlegen'));
+  const span = Array.from({ length: 14 }, (_, i) => S.addDays(date, i - 14)), has = (d, n) => log[d]?.includes(n);
+  const row = n => {
+    const on = !!has(date, n), count = span.filter(d => has(d, n)).length, e = effects[n];
+    return h('li', {}, h('button', { class: 'tickbox', role: 'checkbox', 'aria-checked': String(on), async onclick() {
+      try { await api('habits/tick', { json: { date, habit: n, done: !on } }); } catch (x) { alert(x.message); return; }
+      log[date] = on ? log[date].filter(x => x !== n) : [...(log[date] || []), n]; render(true);
+    } }, h('i', { 'aria-hidden': 'true' }), n),
+    h('span', { class: 'dots', title: `${count} von 14 Tagen` }, span.map(d => h('i', { class: has(d, n) ? 'on' : '' })), h('span', { class: 'sr' }, `${count} von 14 Tagen`)),
+    e && h('p', { class: 'sub' }, `Am Morgen danach ist deine HRV ${num(Math.abs(e.diff), 1)} ms ${e.diff > 0 ? 'höher' : 'niedriger'} (${e.n} Tage).`));
+  };
+  return panel('Gewohnheiten', date === data.today ? 'Heute, daneben die 14 Tage davor' : `${day(date)}, daneben die 14 Tage davor`, h('ul', { class: 'habits' }, names.map(row)));
+}
 const FACTOR = {
   sleep: { x: 'Schlaf', get: (d, i) => d[i].sleep_h, fmt: v => num(v, 1) + ' h', high: s => `Nach Nächten ab ${hours(s)}` },
   bedtime: { x: 'Einschlafzeit', get: (d, i) => d[i].bedtime, fmt: time, high: s => `Wenn du nach ${time(s)} Uhr einschläfst` },
@@ -168,6 +153,7 @@ function belastung() {
     timeChart({ title: 'Fitness, Ermüdung und Form', sub: 'Form ist Fitness minus Ermüdung vom Vortag. Unter −30 wird es riskant.', from, to, onZoom, wide: true, height: 280, refs: [{ name: 'Grenze', value: -30 }],
       layers: [line('Fitness', 'var(--fit)', 'ctl', d, { fill: true }), line('Ermüdung', 'var(--fat)', 'atl', d), line('Form', 'var(--ink2)', 'form', d)] }),
     holder,
+    yearUi(),
     panel('Dein Trainingsjahr', 'Jedes Feld ein Tag, je kräftiger, desto mehr Last. Ein Klick öffnet den Tag.', calendar({ days: d.slice(-371), level: r => r.load <= 0 ? 0 : Math.min(4, 1 + Math.floor(r.load / max * 1.6 * 4)), pick: x => { location.hash = 'heute/' + x; },
       describe: x => [...(acts.get(x) || []).map(a => ({ color: COLORS[a.sport], value: num(a.load), name: a.name || SPORT[a.sport][0] })), ...(acts.has(x) ? [] : [{ value: 'Ruhetag', name: '' }])] }), { wide: true }),
     timeChart({ title: 'Akut zu chronisch', sub: 'Last der letzten 7 Tage gegen den 28-Tage-Schnitt', from, to, onZoom, fmt: v => num(v, 2), refs: [{ name: 'niedrig', value: .8 }, { name: 'erhöht', value: 1.3 }], layers: [line('ACWR', 'var(--fit)', 'acwr', d)] }),
@@ -175,6 +161,20 @@ function belastung() {
       layers: ['Locker', 'Mittel', 'Hart'].map((name, i) => ({ type: 'bars', name, color: `var(--z${i + 1})`, points: zones.map(w => ({ d: w.date, v: w.zones[i] })) })) }),
     timeChart({ title: 'Monotonie', sub: 'Über 2 fehlt der Wechsel zwischen hart und locker', from, to, onZoom, height: 150, fmt: v => num(v, 1), refs: [{ name: 'Grenze', value: 2 }], layers: [line('Monotonie', 'var(--fit)', 'monotony', d)] }),
     timeChart({ title: 'Strain', sub: 'Wochenlast mal Monotonie', from, to, onZoom, height: 150, zero: true, layers: [line('Strain', 'var(--fit)', 'strain', d, { fill: true })] }))];
+}
+let yearKey = 'hours', yearSport = 'all';
+function yearUi() {
+  const y = +data.today.slice(0, 4), start = S.num(`${y}-01-01`), upto = S.num(data.today) - start, holder = h('div', { class: 'wide slot' });
+  const used = Object.keys(SPORT).filter(k => data.years.some(a => a[1] === k)), pick = { hours: a => a[2] / 3600, km: a => a[3] / 1000, up: a => a[4] };
+  const paint = () => {
+    const acts = data.years.filter(a => yearSport === 'all' || a[1] === yearSport);
+    const run = (year, end) => { const s0 = S.num(`${year}-01-01`), sums = new Array(end + 1).fill(0); for (const a of acts) { const i = S.num(a[0]) - s0; if (i >= 0 && i <= end) sums[i] += pick[yearKey](a); } let t = 0; return sums.map((v, i) => ({ d: S.iso(start + i), v: t += v })); };
+    const now = run(y, upto), old = run(y - 1, 364), v = now.at(-1).v, w = old[Math.min(364, upto)].v, unit = { hours: 'Stunden', km: 'Kilometer', up: 'Höhenmeter' }[yearKey], first = data.years[0]?.[0];
+    const sub = first > `${y - 1}-01-31` ? `Für ${y - 1} liegen Daten erst ab ${day(first)} vor.` : `${num(v)} ${unit}, ${num(Math.abs(v - w))} ${v >= w ? 'mehr' : 'weniger'} als am gleichen Tag ${y - 1}`;
+    holder.replaceChildren(timeChart({ title: `${y} gegen ${y - 1}`, sub, from: S.iso(start), to: `${y}-12-31`, at: data.today, height: 240, zero: true, layers: [{ type: 'line', name: String(y - 1), color: 'var(--rest)', points: old }, { type: 'line', name: String(y), color: 'var(--fit)', fill: true, points: now }],
+      head: [choice('Sportart', [['all', 'Alle'], ...used.filter(k => k !== 'other').map(k => [k, SPORT[k][0]])], yearSport, k => { yearSport = k; paint(); }), choice('Messgröße', [['hours', 'Stunden'], ['km', 'km'], ['up', 'Hm']], yearKey, k => { yearKey = k; paint(); })] }));
+  };
+  paint(); return holder;
 }
 function planUi() {
   const days = data.days, kinds = [['keep', 'Weiter so'], ['build', 'Aufbau'], ['easy', 'Entlastung'], ['taper', 'Wettkampf'], ['rest', 'Pause']];
@@ -282,7 +282,7 @@ function einheiten() {
     const share = S.three(a.zones);
     return h('details', {}, h('summary', {}, h('i', { class: 'dot', style: `background:${COLORS[a.sport]}` }), h('span', { class: 'who' }, h('b', {}, a.name || SPORT[a.sport][0]), h('span', {}, `${day(a.date, { weekday: 'short' })}, ${SPORT[a.sport][0]}`)), h('span', {}, clock(a.duration)), h('span', { class: 'opt' }, a.distance ? num(a.distance / 1000, 1) + ' km' : '–'), h('span', { class: 'opt' }, rate(a)), h('span', { class: 'loadbar' }, h('i', { style: `transform:scaleX(${a.load / max})` }), h('b', {}, num(a.load)))),
       h('div', { class: 'more' }, share && h('div', {}, zoneBar(share), h('p', { class: 'sub' }, `${num(share[0] * 100)} % locker, ${num(share[1] * 100)} % mittel, ${num(share[2] * 100)} % hart`)),
-        h('dl', {}, facts.map(([k, v]) => h('div', {}, h('dt', {}, k), h('dd', {}, v)))), a.lifts?.length > 0 && h('div', { class: 'scroll' }, makeTable({ head: ['Übung', 'Sätze', 'Wdh.', 'Volumen', '1RM'], rows: a.lifts.map(l => [l.name, num(l.sets), num(l.reps), num(l.volume) + ' kg', l.e1rm ? num(l.e1rm, 1) + ' kg' : '–']) })), h('a', { href: '#heute/' + a.date }, 'Diesen Tag ansehen')));
+        h('dl', {}, facts.map(([k, v]) => h('div', {}, h('dt', {}, k), h('dd', {}, v)))), a.lifts?.length > 0 && h('div', { class: 'scroll' }, makeTable({ head: ['Übung', 'Sätze', 'Wdh.', 'Volumen', '1RM'], rows: a.lifts.map(l => [l.name, num(l.sets), num(l.reps), num(l.volume) + ' kg', l.e1rm ? num(l.e1rm, 1) + ' kg' : '–']) })), h('p', { class: 'links' }, h('a', { href: '#einheit/' + a.id }, 'Einheit auswerten'), h('a', { href: '#heute/' + a.date }, 'Diesen Tag ansehen'))));
   };
   const paint = () => { const l = all.filter(a => !only || a.sport === only).sort((a, b) => sortKey === 'date' ? b.start.localeCompare(a.start) : (b[sortKey] || 0) - (a[sortKey] || 0));
     body.replaceChildren(h('p', { class: 'sub' }, `${l.length} Einheiten, ${clock(S.sum(l, 'duration'))}, Last ${num(S.sum(l, 'load'))}`), ...l.map(row)); };
@@ -325,9 +325,14 @@ function daten() {
   const thCard = panel('Schwellenwerte', 'Grundlage der Trainingslast. Jeder Eintrag gilt ab seinem Datum, der erste auch für alle Einheiten davor.', h('div', {},
     state.thresholds.length > 0 && h('div', { class: 'scroll' }, makeTable({ head: ['Gültig ab', 'FTP', 'Schwellenpuls', 'Maximalpuls', 'Pace /km', 'CSS /100 m', 'Herkunft', ''], rows: state.thresholds.map(t => [day(t.valid_from, { year: 'numeric' }), num(t.ftp), num(t.lthr), num(t.max_hr), pace(t.run_pace), pace(t.swim_css), t.origin, off ? '' : action('Löschen', async () => { await api('thresholds/' + t.valid_from, { method: 'DELETE' }); await load(); })]) })), !off && thForm), { wide: true });
   const sleepCard = panel('Schlafbedarf', 'Maßstab für Schlafdefizit und Recovery', off ? h('p', {}, hours(state.sleep_need)) : form([field('Stunden pro Nacht', 'hours', { type: 'number', step: '0.25', min: 5, max: 11, value: state.sleep_need, required: true })], 'Speichern', async v => { await api('sleep-need', { json: { hours: +v.hours } }); await load(); }));
-  return [data.empty && h('p', { class: 'empty' }, 'Verbinde zuerst eine Datenquelle. Danach füllen sich die anderen Bereiche von selbst.'), h('div', { class: 'grid' }, garminCard, appleCard, thCard, sleepCard)];
+  const names = data.empty ? [] : data.habits.names;
+  const habitCard = !data.empty && panel('Gewohnheiten', 'Bis zu sechs, die du täglich auf der Startseite abhakst. Umbenennen beginnt eine neue Zählung.', form([h('div', { class: 'fields' }, Array.from({ length: 6 }, (_, i) => field(`Nummer ${i + 1}`, 'n' + i, { maxlength: 40, value: names[i] || '' })))], 'Speichern', async v => {
+    await api('habits', { json: { names: Object.values(v).map(x => x.trim()).filter(Boolean) } }); await load();
+  }));
+  return [data.empty && h('p', { class: 'empty' }, 'Verbinde zuerst eine Datenquelle. Danach füllen sich die anderen Bereiche von selbst.'), h('div', { class: 'grid' }, garminCard, appleCard, thCard, sleepCard, habitCard)];
 }
 
 let shown = route()[0], intro = true;
-addEventListener('hashchange', () => { if (!data) return; const t = route()[0], same = t === shown; shown = t; render(same); if (!same) scrollTo(0, 0); });
+addEventListener('hashchange', () => { if (!data) return; const t = route()[0], same = t === shown && t !== 'einheit'; shown = t; render(same); if (!same) scrollTo(0, 0); });
+whenLoggedOut(login);
 load();
