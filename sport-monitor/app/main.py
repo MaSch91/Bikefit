@@ -5,6 +5,7 @@ import hashlib
 import hmac
 import json
 import logging
+import mimetypes
 import os
 import secrets
 import tempfile
@@ -81,6 +82,10 @@ class Tick(BaseModel):
 
 class SleepNeed(BaseModel):
     hours: float = Field(ge=5, le=11)
+
+
+# Windows meldet je nach Registrierung text/plain, dann verweigert der Browser die Module.
+mimetypes.add_type("text/javascript", ".js")
 
 
 def create_app(cfg=None, garmin_factory=None):

@@ -1,6 +1,6 @@
-# Testet den Sport-Monitor und bringt ihn auf Fly.io.
-# Nötige Secrets im Repository: FLY_API_TOKEN und APP_PASSWORD (mindestens 10 Zeichen).
-name: Sport-Monitor auf Fly.io
+# Testet den Sport-Monitor bei jedem Push. Auf Fly.io kommt er nur, wenn der Workflow von Hand gestartet wird.
+# Dafür nötige Secrets im Repository: FLY_API_TOKEN und APP_PASSWORD (mindestens 10 Zeichen).
+name: Sport-Monitor
 on:
   push:
     branches: [main, claude/sleepy-turing-ck3zbv]
@@ -9,7 +9,6 @@ on:
 
 permissions:
   contents: read
-concurrency: fly-deploy
 
 defaults:
   run:
@@ -17,7 +16,11 @@ defaults:
 
 jobs:
   test:
-    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -25,10 +28,14 @@ jobs:
           python-version: '3.13'
       - run: pip install -r requirements-dev.txt
       - run: python -m pytest -q
-      - run: node --test tests/*.test.mjs
+      - run: node --test tests/insight.test.mjs tests/stats.test.mjs
+      - name: Lokaler Start
+        run: python tests/check_start.py
 
   deploy:
     needs: test
+    if: github.event_name == 'workflow_dispatch'
+    concurrency: fly-deploy
     runs-on: ubuntu-latest
     env:
       # Abweichender Name oder Organisation über Repository-Variablen

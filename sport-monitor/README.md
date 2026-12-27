@@ -3,6 +3,21 @@
 Persönliche Web-App, die Garmin Connect und Apple Health zusammenführt und Trainings- und
 Recovery-KPIs zeigt. Für eine Person gedacht, geschützt durch ein Passwort.
 
+## Auf dem eigenen Rechner starten
+
+Nötig ist nur [Python](https://www.python.org/downloads/) ab 3.12. Dann in diesem Ordner:
+
+```bash
+python3 start.py
+```
+
+Unter Windows heißt der Befehl `py start.py`. Beim ersten Start legst du ein Passwort fest, danach öffnet
+sich http://localhost:8765 im Browser. Die App ist nur von diesem Rechner aus erreichbar und gleicht
+Garmin ab, solange sie läuft. Verpasste Tage holt sie beim nächsten Start nach.
+
+Daten, Passwort und Schlüssel liegen im Ordner `SportMonitor` im Benutzerverzeichnis. Für ein Backup
+genügt es, ihn bei beendeter App zu kopieren. Ein vergessenes Passwort steht dort in `einstellungen.json`.
+
 ## Ausprobieren mit Beispieldaten
 
 ```bash
@@ -16,10 +31,10 @@ DEMO=1 COOKIE_SECURE=0 APP_PASSWORD=demo-passwort SECRET_KEY=$(openssl rand -hex
 
 Danach http://localhost:8000 öffnen. Ohne `DEMO=1` startet die App leer für echte Daten.
 
-## In die Cloud bringen (Fly.io)
+## Alternativ in die Cloud (Fly.io)
 
 Jeder Anbieter mit Docker, HTTPS und dauerhaftem Volume funktioniert. Für Fly.io übernimmt GitHub
-die Arbeit: `.github/workflows/deploy.yml` testet bei jedem Push und startet danach `deploy.sh`. Das
+die Arbeit: Der von Hand gestartete Workflow `.github/workflows/deploy.yml` testet und ruft `deploy.sh` auf. Das
 legt App, Volume (3 GB, Frankfurt) und `SECRET_KEY` beim ersten Mal an und liefert aus. Nötig sind zwei
 Secrets im Repository unter Settings, Secrets and variables, Actions:
 
