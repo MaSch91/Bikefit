@@ -181,3 +181,5 @@ input[type=range]::-moz-range-thumb{width:26px;height:26px;border-radius:50%;bac
 ::view-transition-old(root),::view-transition-new(root){animation-duration:.22s}
 @media(max-width:760px){.explore{grid-template-columns:minmax(0,1fr)}.matrix{font-size:13px}.matrix thead th{font-size:12px}.orbs{gap:10px 14px}.orbs{--k:.56}.storyfoot button{flex:1 1 auto}.storyfoot button:nth-child(3){margin-left:0}.storybar span{flex-basis:100%}}
 @media(prefers-reduced-motion:reduce){.bars .live b{transform:none}}
+.note button { margin-left: 6px; padding: 4px 10px; background: transparent; color: inherit; border-color: currentColor; }
+.note button:hover { background: rgb(255 255 255 / .12); }

@@ -14,6 +14,8 @@ python3 start.py
 Unter Windows heißt der Befehl `py start.py`. Beim ersten Start legst du ein Passwort fest, danach öffnet
 sich http://localhost:8765 im Browser. Die App ist nur von diesem Rechner aus erreichbar und gleicht
 Garmin ab, solange sie läuft. Verpasste Tage holt sie beim nächsten Start nach.
+Beim ersten Abgleich kommen zuerst alle Einheiten aus zwei Jahren, danach die Tageswerte (Schlaf, HRV,
+Ruhepuls). Dafür sind je Tag drei Abfragen nötig, das dauert rund eine Stunde.
 
 Daten, Passwort und Schlüssel liegen im Ordner `SportMonitor` im Benutzerverzeichnis. Für ein Backup
 genügt es, ihn bei beendeter App zu kopieren. Ein vergessenes Passwort steht dort in `einstellungen.json`.

@@ -5,7 +5,7 @@ from datetime import date, datetime, timedelta, timezone
 
 import pytest
 from fastapi.testclient import TestClient
-from garminconnect import GarminConnectTooManyRequestsError
+from garminconnect import GarminConnectConnectionError, GarminConnectTooManyRequestsError
 
 from app import alerts, analysis, apple, garmin, metrics as m
 from app.config import Config
@@ -423,6 +423,53 @@ def test_streams_are_reduced_and_served(client):
     client.post("/api/login", json={"password": PW})
     assert client.get("/api/stream/garmin/7").json()["hr"][0] == pytest.approx(140.33, abs=.01)
     assert client.get("/api/stream/garmin/8").json() == {}
+
+
+def test_one_bad_day_does_not_stop_the_sync(db, cfg, fake):
+    class Patchy(FakeGarmin):
+        broken, seen = True, []
+
+        def get_user_summary(self, d):
+            if d[-1] == "5":
+                raise GarminConnectConnectionError("No data received from server")
+            return {"restingHeartRate": 48}
+
+        def get_sleep_data(self, d):
+            if self.broken and d[-1] == "7":
+                raise GarminConnectConnectionError("500")
+            return super().get_sleep_data(d)
+
+        def get_activities_by_date(self, a, b):
+            Patchy.seen.append(a)
+            return super().get_activities_by_date(a, b) + [{"activityId": 1, "startTimeGMT": "kaputt", "duration": 5}]
+    g = garmin.GarminSync(db, cfg, Patchy)
+    g.connect("a", "b")
+    assert g.sync() is True
+    st = g.status()
+    assert st["error"] is None and st["backfill_until"] == st["backfill_goal"]
+    assert Patchy.seen[0] == st["backfill_goal"]  # Einheiten der ganzen Historie zuerst
+    assert st["skipped"] == ["Einzelne Einheiten", "Schlaf einzelner Tage"]
+
+    def nights():
+        with db.conn() as c:
+            return c.execute("SELECT COUNT(*) FROM daily WHERE metric='sleep_h'").fetchone()[0]
+    before = nights()
+    Patchy.broken = False
+    assert g.sync() and nights() > before and not db.get("garmin_missed")
+
+
+def test_outage_is_reported_and_retried_soon(db, cfg, fake):
+    class Down(FakeGarmin):
+        def get_user_summary(self, d):
+            raise GarminConnectConnectionError("500")
+        get_sleep_data = get_hrv_data = get_user_summary
+    g = garmin.GarminSync(db, cfg, Down)
+    assert g.due()
+    g.connect("a", "b")
+    assert g.sync() is False
+    assert "nicht erreichbar" in g.status()["error"] and not g.due()
+    g.last_run -= 21 * 60
+    assert g.due()
 
 
 def test_garmin_loads_streams_once(db, cfg, fake):

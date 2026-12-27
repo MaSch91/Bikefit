@@ -41,7 +41,7 @@ function render(keep) {
   const views = { heute, belastung, erholung, sport, einheiten, daten, muster: () => muster(data), ziel: () => ziel(data, load), einheit: id => einheit(data, id) };
   const out = views[t](arg), nav = h('nav', { 'aria-label': 'Bereiche' }, Object.entries(TABS).map(([k, n]) => h('a', { href: '#' + k, 'aria-current': (k === t || (t === 'einheit' && k === 'einheiten')) && 'page', class: data.empty && k !== 'daten' && 'off' }, n)));
   const top = h('header', {}, h('h1', {}, 'Sport-Monitor'), nav, h('button', { class: 'quiet', async onclick() { await api('logout', { method: 'POST' }); login(); } }, 'Abmelden'));
-  const notes = [state.demo && h('p', { class: 'note' }, 'Demo mit erfundenen Beispieldaten'), !state.demo && state.garmin.needs_login && h('p', { class: 'note' }, 'Garmin verlangt eine neue Anmeldung. Das geht im Bereich Daten.')];
+  const notes = [state.demo && h('p', { class: 'note' }, 'Demo mit erfundenen Beispieldaten'), !state.demo && state.garmin.needs_login && h('p', { class: 'note' }, 'Garmin verlangt eine neue Anmeldung. Das geht im Bereich Daten.'), t !== 'daten' && loading()];
   const filter = ['belastung', 'erholung', 'sport', 'einheiten'].includes(t) && h('div', { class: 'filter' }, h('div', { class: 'choice', role: 'group', 'aria-label': 'Zeitraum' }, RANGES.map(([n, l]) => h('button', { 'aria-pressed': String(!zoom && n === span), onclick() { span = n; zoom = null; store.set('span', n); render(true); } }, l))),
     zoom ? h('button', { class: 'chip', onclick() { zoom = null; render(true); } }, `${day(zoom[0])} bis ${day(zoom[1], { year: 'numeric' })}`, h('span', { 'aria-hidden': 'true' }, ' ×'), h('span', { class: 'sr' }, ' Zoom aufheben')) : t !== 'einheiten' && h('p', { class: 'hint' }, 'Zum Zoomen einen Bereich im Diagramm aufziehen'));
   root.replaceChildren(
@@ -51,6 +51,21 @@ function render(keep) {
   const here = nav.querySelector('[aria-current]'); nav.scrollLeft = here.offsetLeft - nav.offsetLeft - 20;
   if (keep) scrollTo(0, y);
   if (focusRidge) { focusRidge = false; requestAnimationFrame(() => requestAnimationFrame(() => root.querySelector('.ridge svg')?.focus({ preventScroll: true }))); }
+}
+
+// Außerhalb von „Daten“ läuft nur die Zeile mit, damit kein Diagramm unter der Maus neu entsteht.
+const progress = g => `${num(state.activities.garmin || 0)} Einheiten, Tageswerte ${g.backfill_until ? 'bis ' + day(g.backfill_until, { year: 'numeric' }) : 'folgen'}`;
+function loading() {
+  if (state.demo || !state.garmin.running) return null;
+  const text = h('span', {}, `Garmin lädt noch: ${progress(state.garmin)}. `), at = setTimeout(tick, 10000);
+  poll = at;
+  async function tick() {
+    try { state = await api('state'); } catch { return; }
+    if (!text.isConnected) return;
+    text.textContent = state.garmin.running ? `Garmin lädt noch: ${progress(state.garmin)}. ` : 'Der Abgleich mit Garmin ist beendet. ';
+    if (state.garmin.running) poll = setTimeout(tick, 10000);
+  }
+  return h('p', { class: 'note' }, text, action('Anzeige aktualisieren', load));
 }
 
 const line = (name, color, key, days, extra) => ({ type: 'line', name, color, points: days.map(r => ({ d: r.date, v: r[key] })), ...extra });
@@ -308,7 +323,7 @@ function daten() {
     : form([field('E-Mail bei Garmin', 'email', { type: 'email', autocomplete: 'off', required: true }), field('Passwort bei Garmin', 'password', { type: 'password', autocomplete: 'off', required: true })], 'Garmin verbinden', async v => { await api('garmin/connect', { json: v }); await load(); });
   const counts = k => `${num(state.activities[k] || 0)} Einheiten, ${num(state.nights[k] || 0)} Nächte.`;
   const garminCard = panel('Garmin Connect', null, h('div', {}, off ? h('p', { class: 'sub' }, 'In der Demo abgeschaltet.') : [
-    g.connected && [h('p', {}, g.running ? 'Abgleich läuft …' : `Letzter Abgleich: ${stamp(g.last_sync)}`), h('p', { class: 'sub' }, counts('garmin') + (g.backfill_until && g.backfill_until > g.backfill_goal ? ` Historie geladen bis ${day(g.backfill_until, { year: 'numeric' })}, Ziel ${day(g.backfill_goal, { year: 'numeric' })}.` : '')), g.skipped.length > 0 && h('p', { class: 'sub' }, 'Nicht abrufbar: ' + g.skipped.join(', '))],
+    g.connected && [h('p', {}, g.running ? 'Abgleich läuft …' : `Letzter Abgleich: ${stamp(g.last_sync)}`), h('p', { class: 'sub' }, counts('garmin') + (g.backfill_until && g.backfill_until > g.backfill_goal ? ` Tageswerte geladen bis ${day(g.backfill_until, { year: 'numeric' })}, Ziel ${day(g.backfill_goal, { year: 'numeric' })}.` : '')), g.skipped.length > 0 && h('p', { class: 'sub' }, 'Nicht abrufbar: ' + g.skipped.join(', '))],
     g.error && h('p', { class: 'err' }, g.error),
     (!g.connected || g.needs_login) && [h('p', { class: 'sub' }, 'Dein Passwort wird nur für diese Anmeldung benutzt und nicht gespeichert. Der Zugang läuft über eine inoffizielle Schnittstelle, die Garmin jederzeit ändern kann.'), loginForm()],
     g.connected && h('div', { class: 'row' }, !g.needs_login && action('Jetzt abgleichen', async () => { await api('garmin/sync', { method: 'POST' }); setTimeout(load, 600); }), action('Trennen', async () => { if (confirm('Garmin trennen? Bereits geladene Daten bleiben erhalten.')) { await api('garmin/disconnect', { method: 'POST' }); await load(); } }))]));

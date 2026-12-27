@@ -24,6 +24,9 @@ log = logging.getLogger("sport.garmin")
 SOURCE = "garmin"
 CHUNK_DAYS = 28
 DETAILS_PER_RUN = 40
+HISTORY_DAYS = 180
+RETRY_AFTER = 20 * 60
+MAX_TRIES = 3
 PAUSE = 0.4
 
 MUSCLES = {
@@ -47,6 +50,7 @@ class GarminSync:
         self.pending = None
         self.running = False
         self.skipped = set()
+        self.last_run = 0
 
     # ---------- Anmeldung ----------
 
@@ -75,7 +79,7 @@ class GarminSync:
 
     def disconnect(self):
         self.pending = None
-        for key in ("garmin_tokens", "garmin_status", "garmin_backfill"):
+        for key in ("garmin_tokens", "garmin_status", "garmin_backfill", "garmin_history", "garmin_missed"):
             self.db.delete(key)
 
     def _save_tokens(self, client):
@@ -113,12 +117,19 @@ class GarminSync:
 
     # ---------- Abgleich ----------
 
+    def due(self):
+        """Nach einem Fehler geht es bald weiter, sonst im normalen Takt."""
+        st = self.db.get("garmin_status", {})
+        soon = st.get("error") and not st.get("needs_login")
+        return time.time() - self.last_run >= (RETRY_AFTER if soon else self.cfg.sync_hours * 3600)
+
     def sync(self):
-        """Holt die letzten Tage und danach stückweise die Historie."""
+        """Holt zuerst alle Einheiten, dann die Tageswerte der letzten Tage und zuletzt deren Historie."""
         if not self.lock.acquire(blocking=False):
             return False
         self.running = True
         self.skipped = set()
+        self.failed_days = 0
         client = None
         try:
             client = self._client()
@@ -130,14 +141,16 @@ class GarminSync:
             goal = today - timedelta(days=self.cfg.backfill_days)
             if not last:
                 self.db.set("garmin_backfill", start.isoformat())
+            self._history(client, goal, today)
             for a, b in chunks(max(start, goal), today):
+                self._activities(client, a, b)
                 self._range(client, a, b)
             self._profile(client)
             self._details(client)
             self._status(last_sync=now_iso(), last_day=today.isoformat(), error=None, needs_login=False)
             self._backfill(client, goal)
+            self._retry_missed(client)
             self._details(client)
-            self._status(skipped=sorted(self.skipped))
             return True
         except GarminConnectAuthenticationError:
             self._status(error="Garmin verlangt eine neue Anmeldung.", needs_login=True)
@@ -152,10 +165,13 @@ class GarminSync:
         finally:
             try:
                 if client is not None and self.db.get("garmin_tokens"):
+                    self._status(skipped=sorted(self.skipped))
+                if client is not None and self.db.get("garmin_tokens"):
                     # Garmin tauscht das Refresh-Token aus, das neue muss gesichert werden.
                     self._save_tokens(client)
             finally:
                 self.running = False
+                self.last_run = time.time()
                 self.lock.release()
         return False
 
@@ -187,23 +203,77 @@ class GarminSync:
             self.skipped.add(label)
             return None
 
-    def _range(self, client, start, end):
-        a, b = start.isoformat(), end.isoformat()
-        for raw in self._call(client.get_activities_by_date, a, b) or []:
-            item = parse_activity(raw)
+    def _parsed(self, label, parser, *args):
+        """Eine Antwort in unerwarteter Form darf nicht den ganzen Abgleich stoppen."""
+        try:
+            return parser(*args)
+        except (AttributeError, KeyError, TypeError, ValueError):
+            log.exception("%s nicht lesbar", label)
+            self.skipped.add(label)
+            return None
+
+    def _activities(self, client, start, end):
+        for raw in self._call(client.get_activities_by_date, start.isoformat(), end.isoformat()) or []:
+            item = self._parsed("Einzelne Einheiten", parse_activity, raw)
             if item:
                 self.db.put_activity(SOURCE, item)
-        rows = parse_body(self._optional("Gewicht", client.get_body_composition, a, b))
-        rows += parse_vo2(self._optional("VO2max", client.get_max_metrics_range, a, b))
-        rows += parse_readiness(self._optional("Trainingsbereitschaft", client.get_training_readiness_range, a, b))
-        self.db.put_daily(SOURCE, rows)
+
+    def _history(self, client, goal, today):
+        """Einheiten kommen in wenigen Abfragen, Tageswerte brauchen drei je Tag. Deshalb zuerst die Einheiten."""
+        end = date.fromisoformat(self.db.get("garmin_history") or today.isoformat())
+        while end > goal and self.db.get("garmin_tokens"):
+            start = max(goal, end - timedelta(days=HISTORY_DAYS))
+            self._activities(client, start, end)
+            if not self.db.get("garmin_tokens"):
+                return
+            self.db.set("garmin_history", start.isoformat())
+            end = start
+
+    def _range(self, client, start, end):
+        a, b = start.isoformat(), end.isoformat()
+        for label, fn, parser in (("Gewicht", client.get_body_composition, parse_body),
+                                  ("VO2max", client.get_max_metrics_range, parse_vo2),
+                                  ("Trainingsbereitschaft", client.get_training_readiness_range, parse_readiness)):
+            self.db.put_daily(SOURCE, self._parsed(label, parser, self._optional(label, fn, a, b)) or [])
         day = end
         while day >= start:
-            iso = day.isoformat()
-            self.db.put_daily(SOURCE, parse_day(
-                iso, self._call(client.get_user_summary, iso), self._call(client.get_sleep_data, iso),
-                self._call(client.get_hrv_data, iso)))
+            self._day(client, day.isoformat())
             day -= timedelta(days=1)
+
+    def _day(self, client, iso):
+        """Ein Fehler betrifft nur den einzelnen Wert. Erst drei Tage ganz ohne Antwort gelten als Ausfall."""
+        got, failed, last = [], 0, None
+        for label, fn in (("Tageswerte", client.get_user_summary), ("Schlaf", client.get_sleep_data),
+                          ("HRV", client.get_hrv_data)):
+            try:
+                got.append(self._call(fn, iso))
+            except GarminConnectConnectionError as e:
+                got.append(None)
+                failed, last = failed + 1, e
+                if "No data received" not in str(e):  # so meldet die Bibliothek einen Tag ohne Werte
+                    log.warning("%s am %s nicht abrufbar: %s", label, iso, e)
+                    self.skipped.add(f"{label} einzelner Tage")
+                    self._miss(iso)
+        self.db.put_daily(SOURCE, self._parsed("Einzelne Tage", parse_day, iso, *got) or [])
+        self.failed_days = self.failed_days + 1 if failed == 3 else 0
+        if self.failed_days >= 3:
+            raise last
+
+    def _miss(self, iso):
+        self.db.set("garmin_missed", {iso: 0, **self.db.get("garmin_missed", {})})
+
+    def _retry_missed(self, client):
+        for iso, tries in sorted(self.db.get("garmin_missed", {}).items(), reverse=True):
+            missed = self.db.get("garmin_missed", {})
+            missed.pop(iso, None)
+            self.db.set("garmin_missed", missed)
+            self._day(client, iso)
+            missed = self.db.get("garmin_missed", {})
+            if iso in missed:
+                missed[iso] = tries + 1
+                if missed[iso] >= MAX_TRIES:
+                    del missed[iso]
+                self.db.set("garmin_missed", missed)
 
     def _profile(self, client):
         """Übernimmt FTP und Schwellenpuls von Garmin, solange nichts von Hand eingetragen ist."""
@@ -231,12 +301,15 @@ class GarminSync:
         for r in rows:
             if r["sport"] == "strength":
                 raw = self._optional("Kraftsätze", client.get_activity_exercise_sets, r["ext_id"])
-                detail = parse_sets(raw)
+                parsed = self._parsed("Kraftsätze", parse_sets, raw)
+                parsed = parsed and (parsed, None)
             else:
                 raw = self._optional("Verlaufsdaten", client.get_activity_details, r["ext_id"], 2000, 0)
-                detail, stream = parse_streams(raw, r["sport"], r["duration"])
+                parsed = self._parsed("Verlaufsdaten", parse_streams, raw, r["sport"], r["duration"])
             if raw is None:
                 continue  # beim nächsten Lauf erneut versuchen
+            # Unlesbares gilt als erledigt, sonst blockiert es bei jedem Lauf den Platz anderer Einheiten.
+            detail, stream = parsed or ({}, {})
             self._store_detail(r["ext_id"], detail)
             if r["sport"] != "strength":
                 self.db.put_stream(SOURCE, r["ext_id"], stream)

@@ -102,8 +102,10 @@ def create_app(cfg=None, garmin_factory=None):
 
     async def loop():
         while True:
-            await run_in_threadpool(garmin.sync)
-            await asyncio.sleep(cfg.sync_hours * 3600)
+            if garmin.due():
+                await run_in_threadpool(garmin.sync)
+            # Kurzer Takt mit Blick auf die Uhr, damit es nach dem Ruhezustand des Rechners gleich weitergeht.
+            await asyncio.sleep(60)
 
     @contextlib.asynccontextmanager
     async def lifespan(_):
