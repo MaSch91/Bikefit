@@ -1,0 +1,10 @@
+services:
+  monitor:
+    build: .
+    restart: unless-stopped
+    env_file: .env
+    # Nur lokal erreichbar. Nach außen gehört ein Reverse-Proxy mit HTTPS davor.
+    ports: ["127.0.0.1:8000:8000"]
+    volumes: ["data:/data"]
+volumes:
+  data:

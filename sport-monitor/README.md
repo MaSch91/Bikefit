@@ -1,0 +1,80 @@
+# Sport-Monitor
+
+Persönliche Web-App, die Garmin Connect und Apple Health zusammenführt und Trainings- und
+Recovery-KPIs zeigt. Für eine Person gedacht, geschützt durch ein Passwort.
+
+## Ausprobieren mit Beispieldaten
+
+```bash
+python3 -m venv .venv && .venv/bin/pip install -r requirements-dev.txt
+```
+
+```bash
+DEMO=1 COOKIE_SECURE=0 APP_PASSWORD=demo-passwort SECRET_KEY=$(openssl rand -hex 32) \
+  .venv/bin/uvicorn app.main:create_app --factory
+```
+
+Danach http://localhost:8000 öffnen. Ohne `DEMO=1` startet die App leer für echte Daten.
+
+## In die Cloud bringen (Fly.io)
+
+Jeder Anbieter mit Docker, HTTPS und dauerhaftem Volume funktioniert. Für Fly.io liegt `fly.toml` bei:
+
+```bash
+fly launch --copy-config --no-deploy
+```
+
+```bash
+fly volumes create data --size 3 --region fra
+```
+
+```bash
+fly secrets set APP_PASSWORD='<langes Passwort>' SECRET_KEY="$(openssl rand -hex 32)"
+```
+
+```bash
+fly deploy --ha=false
+```
+
+Es darf nur eine Instanz laufen, weil SQLite auf dem Volume liegt. Wird `SECRET_KEY` geändert,
+muss Garmin neu verbunden werden. Für Backups die Volume-Snapshots des Anbieters nutzen.
+
+## Datenquellen verbinden
+
+**Garmin:** im Bereich "Daten" anmelden, auch mit MFA. Das Passwort wird nicht gespeichert, die
+Tokens liegen verschlüsselt in der Datenbank. Zuerst kommen die letzten 14 Tage, dann rückwärts
+ein Jahr. Garmin vergibt die offizielle API nur an Firmen, deshalb läuft der Zugang über die
+inoffizielle Bibliothek `garminconnect`. Bricht er nach einer Änderung bei Garmin ab, hilft meist
+eine neuere Version in `requirements.txt`.
+
+**Apple Health:** hat keine Web-API. Die Historie kommt über den Export aus der Health-App
+(ZIP hochladen), laufende Daten schickt die iPhone-App Health Auto Export an `/api/ingest/apple`.
+URL und Token stehen im Bereich "Daten".
+
+Liefern beide Quellen denselben Wert, zählt Garmin. Überlappende Einheiten zählen einmal.
+
+## So wird gerechnet
+
+| KPI | Berechnung |
+|---|---|
+| Trainingslast | 100 = eine Stunde an der Schwelle. Rad: Dauer × (NP/FTP)². Lauf: Dauer × (Tempo/Schwellentempo)². Schwimmen: Dauer × (Tempo/CSS)³. Sonst Puls (Banister-TRIMP), ohne Puls ein grober Stundensatz |
+| Fitness, Ermüdung, Form | CTL über 42 Tage, ATL über 7 Tage, TSB = CTL minus ATL vom Vortag |
+| ACWR | Last der letzten 7 Tage geteilt durch den Wochenschnitt aus 28 Tagen |
+| Monotonie, Strain | Mittel durch Streuung der 7 Tage, Wochenlast × Monotonie |
+| Recovery-Score | HRV 40 %, Schlaf 35 %, Ruhepuls 25 %. HRV und Ruhepuls gegen die eigene 60-Tage-Basis (50 = normal) |
+| HRV-Normalbereich | 60-Tage-Mittel ± halbe Standardabweichung, logarithmiert |
+| Schlafdefizit | fehlende Stunden der letzten 14 Tage |
+| Aerobe Entkopplung | Leistung oder Tempo pro Herzschlag, erste gegen zweite Hälfte, ab 40 Minuten |
+| 1RM | Epley, nur Sätze bis 12 Wiederholungen |
+
+Garmin misst HRV als rMSSD, Apple als SDNN. Die Werte sind nicht vergleichbar und werden nie
+gemischt, es zählt das Maß mit mehr Nächten. Ohne eingetragene Schwellen werden Maximal- und
+Schwellenpuls aus deinen Einheiten geschätzt.
+
+Die Hinweise sind eine Orientierung fürs Training und keine medizinische Beratung.
+
+## Tests
+
+```bash
+.venv/bin/python -m pytest
+```

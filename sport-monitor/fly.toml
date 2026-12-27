@@ -1,0 +1,27 @@
+# Der App-Name muss weltweit eindeutig sein, `fly launch` fragt danach.
+app = "mein-sport-monitor"
+primary_region = "fra"
+
+[env]
+  TIMEZONE = "Europe/Berlin"
+
+[[mounts]]
+  source = "data"
+  destination = "/data"
+
+[http_service]
+  internal_port = 8000
+  force_https = true
+  # Muss durchlaufen, sonst findet kein Abgleich im Hintergrund statt.
+  auto_stop_machines = "off"
+  min_machines_running = 1
+
+  [[http_service.checks]]
+    path = "/api/health"
+    interval = "30s"
+    timeout = "5s"
+    grace_period = "20s"
+
+[[vm]]
+  size = "shared-cpu-1x"
+  memory = "512mb"
