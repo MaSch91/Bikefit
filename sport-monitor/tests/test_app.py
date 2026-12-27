@@ -425,14 +425,24 @@ def test_streams_are_reduced_and_served(client):
     assert client.get("/api/stream/garmin/8").json() == {}
 
 
-def test_garmin_loads_streams_once(db, cfg, fake, monkeypatch):
+def test_garmin_loads_streams_once(db, cfg, fake):
     calls = []
-    monkeypatch.setattr(FakeGarmin, "get_activities_by_date", lambda s, a, b: [
-        {"activityId": int(b.replace("-", "")), "startTimeGMT": f"{b} 10:00:00", "duration": 1800.0,
-         "activityType": {"typeKey": "running"}}])
-    monkeypatch.setattr(FakeGarmin, "get_activity_details", lambda s, i, *a: calls.append(i) or {}, raising=False)
-    g = garmin.GarminSync(db, cfg, FakeGarmin)
+
+    class Runner(FakeGarmin):  # eigene Klasse, weil Abgleiche anderer Tests im Hintergrund weiterlaufen können
+        def get_activities_by_date(self, a, b):
+            return [{"activityId": int(b.replace("-", "")), "startTimeGMT": f"{b} 10:00:00", "duration": 1800.0,
+                     "activityType": {"typeKey": "running"}}]
+
+        def get_activity_details(self, i, *a):
+            calls.append(i)
+            return {}
+
+    g = garmin.GarminSync(db, cfg, Runner)
     g.connect("a", "b")
     assert g.sync() and calls and len(calls) == len(set(calls))
     before = len(calls)
     assert g.sync() and len(calls) == before
+    # Leere Verläufe gelten als geladen, die Oberfläche bietet sie aber nicht an.
+    assert not any(a["stream"] for a in db.activities())
+    db.put_stream("garmin", str(calls[0]), {"t": [0, 1]})
+    assert [a["ext_id"] for a in db.activities() if a["stream"]] == [str(calls[0])]

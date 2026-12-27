@@ -338,7 +338,7 @@ export function planner({ days, plan, simulate, change }) {
 
 /** Verläufe einer Einheit untereinander auf gemeinsamer Zeitachse. Ziehen markiert einen Abschnitt.
     lanes: {name, values, fmt, color, flip, fill, lines: [{v, name}]}, pick(i, j) oder pick(null). */
-export function streams({ t, lanes, label, pick }) {
+export function streams({ t, lanes, label, pick, remote = {} }) {
   const n = t.length, q = (list, p) => list[Math.max(0, Math.min(list.length - 1, Math.floor(p * list.length)))];
   const L = lanes.map(l => { const v = l.values.filter(x => x != null).sort((a, b) => a - b); let lo = q(v, .01), hi = q(v, .995); if (hi - lo < (l.min || 0)) { const m = (hi + lo) / 2; lo = m - l.min / 2; hi = m + l.min / 2; } if (hi === lo) hi = lo + 1; return { ...l, lo, hi }; });
   let sel = null;
@@ -360,6 +360,7 @@ export function streams({ t, lanes, label, pick }) {
     const line = s('line', { y1: 8, y2: H - 22, class: 'cursor', style: 'display:none' }); g.append(line, ...values.map(v => v.mark));
     let cur = 0, start = null;
     const go = i => { cur = i; line.style.display = ''; line.setAttribute('x1', x(i)); line.setAttribute('x2', x(i)); for (const v of values) { const z = v.l.values[i]; v.val.textContent = z == null ? '–' : v.l.fmt(z); v.mark.style.display = z == null ? 'none' : ''; if (z != null) { v.mark.setAttribute('cx', x(i)); v.mark.setAttribute('cy', v.y(z)); } } if (values[0]) values[0].val.textContent += `  bei ${label(t[i])}`; };
+    remote.go = go;
     const off = () => { line.style.display = 'none'; for (const v of values) { v.mark.style.display = 'none'; v.val.textContent = ''; } };
     const paint = () => { brush.setAttribute('width', sel ? x(sel[1]) - x(sel[0]) : 0); if (sel) brush.setAttribute('x', x(sel[0])); };
     const choose = (i, j) => { sel = Math.abs(j - i) >= 3 ? [Math.min(i, j), Math.max(i, j)] : null; paint(); pick(sel); };

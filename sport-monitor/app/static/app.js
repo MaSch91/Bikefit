@@ -3,9 +3,11 @@ import * as S from './stats.js';
 import { SPORT, COLORS, clock, pace, hours, time, signed, parsePace, api, form, field, action, whenLoggedOut, tile, formText, acwrText, zoneBar } from './ui.js';
 import { ziel, goalTeaser } from './goal.js';
 import { einheit } from './session.js';
+import { muster } from './patterns.js';
+import { storyBar } from './story.js';
 
 const root = document.getElementById('root');
-const TABS = { heute: 'Heute', ziel: 'Ziel', belastung: 'Belastung', erholung: 'Erholung', sport: 'Sportarten', einheiten: 'Einheiten', daten: 'Daten' };
+const TABS = { heute: 'Heute', ziel: 'Ziel', belastung: 'Belastung', erholung: 'Erholung', muster: 'Muster', sport: 'Sportarten', einheiten: 'Einheiten', daten: 'Daten' };
 const RANGES = [[30, '30 Tage'], [90, '90 Tage'], [180, '6 Monate'], [365, '1 Jahr']];
 const MUSCLES = ['Beine', 'Rücken', 'Brust', 'Schultern', 'Arme', 'Rumpf', 'Sonstige'];
 const store = { get: k => { try { return localStorage.getItem(k); } catch { return null; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch { /* privater Modus */ } } };
@@ -36,7 +38,7 @@ const zoomTo = (a, b) => { zoom = [a, b < data.today ? b : data.today]; render(t
 function render(keep) {
   const y = scrollY; resetCharts(); clearTimeout(poll);
   const [want, arg] = route(), t = data.empty ? 'daten' : want;
-  const views = { heute, belastung, erholung, sport, einheiten, daten, ziel: () => ziel(data, load), einheit: id => einheit(data, id) };
+  const views = { heute, belastung, erholung, sport, einheiten, daten, muster: () => muster(data), ziel: () => ziel(data, load), einheit: id => einheit(data, id) };
   const out = views[t](arg), nav = h('nav', { 'aria-label': 'Bereiche' }, Object.entries(TABS).map(([k, n]) => h('a', { href: '#' + k, 'aria-current': (k === t || (t === 'einheit' && k === 'einheiten')) && 'page', class: data.empty && k !== 'daten' && 'off' }, n)));
   const top = h('header', {}, h('h1', {}, 'Sport-Monitor'), nav, h('button', { class: 'quiet', async onclick() { await api('logout', { method: 'POST' }); login(); } }, 'Abmelden'));
   const notes = [state.demo && h('p', { class: 'note' }, 'Demo mit erfundenen Beispieldaten'), !state.demo && state.garmin.needs_login && h('p', { class: 'note' }, 'Garmin verlangt eine neue Anmeldung. Das geht im Bereich Daten.')];
@@ -86,6 +88,7 @@ function heute(arg) {
   return { band, ridge: h('div', {}, h('div', { class: 'wrap' }, readout), ridge), body: [
     h('p', { class: 'hint center' }, 'Der Berg vorn ist deine Fitness. Was dahinter herausragt, ist Ermüdung. Ein Klick wählt den Tag.'),
     today && alertList(),
+    today && storyBar(data),
     h('div', { class: 'tiles' },
       tile('Diese Woche', num(week), usual && `von üblich ${num(usual)}`, usual && `${num(week / usual * 100)} % deiner normalen Wochenlast`, usual && h('div', { class: 'meter' }, h('i', { style: `width:${Math.min(100, week / usual * 100)}%` }))),
       tile('Form', signed(r.form), null, formText(r.form), spark(last28.map(x => x.form))),
@@ -333,6 +336,8 @@ function daten() {
 }
 
 let shown = route()[0], intro = true;
-addEventListener('hashchange', () => { if (!data) return; const t = route()[0], same = t === shown && t !== 'einheit'; shown = t; render(same); if (!same) scrollTo(0, 0); });
+addEventListener('hashchange', () => { if (!data) return; const t = route()[0], same = t === shown && t !== 'einheit'; shown = t; const go = () => { render(same); if (!same) scrollTo(0, 0); };
+  // Weiche Überblendung zwischen Bereichen, wo der Browser sie kann.
+  if (!same && document.startViewTransition && !matchMedia('(prefers-reduced-motion:reduce)').matches) document.startViewTransition(go); else go(); });
 whenLoggedOut(login);
 load();

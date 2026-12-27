@@ -96,7 +96,9 @@ class DB:
     def activities(self):
         """Alle Aktivitäten ohne Doppelungen, älteste zuerst."""
         with self.conn() as c:
-            rows = [dict(r) for r in c.execute("SELECT * FROM activities")]
+            rows = [dict(r) for r in c.execute(
+                "SELECT a.*, s.data IS NOT NULL AND s.data != '{}' AS stream FROM activities a "
+                "LEFT JOIN streams s ON s.source = a.source AND s.ext_id = a.ext_id")]
         for r in rows:
             r["data"] = json.loads(r["data"])
             r["detail"] = json.loads(r["detail"]) if r["detail"] else None

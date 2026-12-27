@@ -69,6 +69,9 @@ Liefern beide Quellen denselben Wert, zählt Garmin. Überlappende Einheiten zä
 | Weg zum Ziel | Phasen rückwärts vom Renntag (Tapering 2 bis 3 Wochen, Wettkampfphase 6, Aufbau 8, davor Grundlage). Die Last steigt linear, höchstens 5 % der heutigen Last pro Woche, jede vierte Woche ist leichter |
 | Gewohnheiten | HRV am Morgen nach Tagen mit gegen ohne Haken, ab je 15 Tagen und nur bei klarem Unterschied |
 | Verlauf einer Einheit | Rad und Laufen von Garmin, auf höchstens 500 Punkte gemittelt. Zonen ab 60, 70, 80 und 90 % des Maximalpulses |
+| Vorhersage für morgen | Lineare Regression aus Last, Schlaf, heutigem Wert und 28-Tage-Schnitt über höchstens ein Jahr, ab 80 Tagen. Geprüft an den jüngsten 25 % der Tage. Ist sie nicht mindestens 5 % genauer als der 28-Tage-Schnitt, erscheint sie nicht. Die Spanne deckt gut zwei Drittel der Prüftage ab |
+| Zusammenhänge | Korrelation über ein Jahr, ab 30 Tagen. Weil sich Nachbartage ähneln, zählt nur die wirksame Anzahl. "Deutlich" heißt Prüfgröße ab 3,2, weil rund 40 Paare gleichzeitig geprüft werden |
+| Rennen gegen dich selbst | Zeitabstand bei gleicher Distanz zu einer früheren Einheit mit ±15 % Länge |
 | Zielzeiten | Riegel-Formel, Schwellenpace gilt als Tempo für eine Stunde |
 | HRV-Normalbereich | 60-Tage-Mittel ± halbe Standardabweichung, logarithmiert |
 | Schlafdefizit | fehlende Stunden der letzten 14 Tage |
@@ -85,7 +88,7 @@ Die Hinweise sind eine Orientierung fürs Training und keine medizinische Beratu
 
 ```bash
 .venv/bin/python -m pytest
-node --test tests/stats.test.mjs
+node --test tests/*.test.mjs
 ```
 
 Die Schrift Archivo liegt bei und steht unter der SIL Open Font License (`app/static/archivo-LICENSE.txt`).

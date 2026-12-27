@@ -50,6 +50,7 @@ def enrich(activities, daily, history):
             "ef": output / d["avg_hr"] if output and d.get("avg_hr") else None,
             "decoupling": (a["detail"] or {}).get("decoupling"),
             "lifts": (a["detail"] or {}).get("lifts"),
+            "stream": bool(a.get("stream")),
         })
     return out
 
