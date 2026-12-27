@@ -18,6 +18,7 @@ from zoneinfo import ZoneInfo
 from defusedxml.common import DefusedXmlException
 from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.concurrency import run_in_threadpool
+from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.staticfiles import StaticFiles
 from garminconnect import (GarminConnectAuthenticationError, GarminConnectConnectionError,
                            GarminConnectTooManyRequestsError)
@@ -86,6 +87,7 @@ def create_app(cfg=None, garmin_factory=None):
             task.cancel()
 
     app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
+    app.add_middleware(GZipMiddleware, minimum_size=2000)
     app.state.db, app.state.garmin = db, garmin
 
     # ---------- Sitzung ----------
@@ -148,10 +150,8 @@ def create_app(cfg=None, garmin_factory=None):
     # ---------- Auswertung ----------
 
     @app.get("/api/dashboard")
-    def dashboard(days: int = 90):
-        if days not in (30, 90, 180, 365):
-            raise HTTPException(422, "Zeitraum nicht unterstützt.")
-        return analysis.dashboard(db, datetime.now(ZoneInfo(cfg.timezone)).date(), days)
+    def dashboard():
+        return analysis.dashboard(db, datetime.now(ZoneInfo(cfg.timezone)).date())
 
     @app.get("/api/state")
     def state():

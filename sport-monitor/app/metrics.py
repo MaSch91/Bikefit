@@ -203,8 +203,37 @@ def one_rep_max(weight, reps):
     return weight if reps == 1 else weight * (1 + reps / 30)
 
 
-def three_zones(zones):
-    """Fasst fünf Pulszonen zu locker, mittel und hart zusammen."""
-    if not zones or len(zones) != 5 or not sum(zones):
+# ---------- Einordnung ----------
+
+def load_target(history, score):
+    """Spanne für die heutige Last, mit der ACWR zwischen 0,8 und 1,3 bleibt.
+
+    history: Tageslasten bis gestern. Bei schwacher Erholung wird die Obergrenze gesenkt.
+    """
+    if len(history) < 27 or not sum(history[-27:]):
         return None
-    return [zones[0] + zones[1], zones[2], zones[3] + zones[4]]
+    week, month = sum(history[-6:]), sum(history[-27:])
+
+    def solve(ratio):
+        return max(0.0, (ratio * month / 4 - week) / (1 - ratio / 4))
+    # Einzelne Riesentage wären rechnerisch erlaubt, aber kein sinnvoller Rat.
+    low, high = solve(0.8), min(solve(1.3), 1.5 * max(history[-27:]))
+    if score is not None and score < 35:
+        high = min(high, 25)
+    elif score is not None and score < 60:
+        high *= 0.6
+    return [min(low, high), high]
+
+
+def group_difference(pairs, split):
+    """Vergleicht Zielwerte oberhalb und unterhalb von split. None, wenn kein klarer Unterschied."""
+    high = [y for x, y in pairs if x >= split]
+    low = [y for x, y in pairs if x < split]
+    if min(len(high), len(low)) < 15:
+        return None
+    error = math.sqrt(stdev(high) ** 2 / len(high) + stdev(low) ** 2 / len(low))
+    diff = mean(high) - mean(low)
+    # Aufeinanderfolgende Tage ähneln sich, deshalb eine strengere Schwelle als die üblichen 2.
+    if not error or abs(diff) / error < 3:
+        return None
+    return {"diff": diff, "high": mean(high), "low": mean(low), "n": len(pairs)}

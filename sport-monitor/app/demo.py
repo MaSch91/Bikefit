@@ -8,7 +8,8 @@ WEEK = {0: None, 1: "ride", 2: "strength", 3: "run", 4: "swim", 5: "ride", 6: "r
 
 
 def seed(db, today, days=400):
-    if db.get("demo_day") == today.isoformat():
+    version = f"{today.isoformat()}/2"
+    if db.get("demo_day") == version:
         return
     with db.conn() as c:
         for table in ("daily", "activities", "thresholds"):
@@ -27,11 +28,13 @@ def seed(db, today, days=400):
         light, deep = 3.9 + rng.gauss(0, .35), 1.25 + rng.gauss(0, .2)
         rem = 1.75 + rng.gauss(0, .25)
         sleep = light + deep + rem
+        late = rng.gauss(0, .45) + (.8 if day.weekday() >= 5 else 0)
+        effect = 3.2 * (sleep - 6.9) - 2.2 * late
         rows = {
             "sleep_h": sleep, "sleep_light_h": light, "sleep_deep_h": deep, "sleep_rem_h": rem,
             "sleep_awake_h": abs(rng.gauss(.4, .15)), "sleep_score": min(98, 78 + (sleep - 7) * 11 + rng.gauss(0, 4)),
-            "bedtime": -1.0 + rng.gauss(0, .45) + (.8 if day.weekday() >= 5 else 0),
-            "hrv_rmssd": 54 + 7 * trend - 6 * strain + rng.gauss(0, 4),
+            "bedtime": -1.0 + late,
+            "hrv_rmssd": 54 + 7 * trend - 6 * strain + effect + rng.gauss(0, 3),
             "rhr": 50 - 4 * trend + 2.6 * strain + rng.gauss(0, 1.1),
             "stress": 28 + 6 * strain + rng.gauss(0, 4), "body_battery": max(20, 88 - 12 * strain + rng.gauss(0, 5)),
             "readiness": max(5, min(99, 74 - 20 * strain + rng.gauss(0, 7))),
@@ -49,7 +52,7 @@ def seed(db, today, days=400):
         if sport and rng.random() > .1 and i < days - 1:
             load = _session(db, rng, day, sport, trend, block, day.weekday() >= 5)
         fatigue = fatigue * .62 + load * .55
-    db.set("demo_day", today.isoformat())
+    db.set("demo_day", version)
 
 
 def _session(db, rng, day, sport, trend, block, long):

@@ -305,7 +305,7 @@ def test_flow(client, tmp_path):
     now = datetime.now().strftime("%Y-%m-%d")
     body = push([{"name": "resting_heart_rate", "units": "count/min", "data": [{"date": f"{now} 07:00:00 +0200", "qty": 50}]}])
     assert client.post("/api/ingest/apple", json=body, headers=head).json()["samples"] == 1
-    assert client.get("/api/dashboard?days=30").json()["empty"] is False
+    assert client.get("/api/dashboard").json()["empty"] is False
     assert client.post("/api/thresholds", json={"valid_from": "2025-01-01"}).status_code == 422
     assert client.post("/api/thresholds", json={"valid_from": "2025-01-01", "ftp": 250}).status_code == 200
 
@@ -335,9 +335,25 @@ def test_demo_dashboard_is_complete(cfg):
     db = DB(cfg.data_dir / "d.db")
     today = date(2026, 1, 15)
     demo.seed(db, today)
-    for span in (30, 90, 365):
-        d = analysis.dashboard(db, today, span)
-        json.dumps(d, allow_nan=False)
-        assert len(d["fitness"]) == len(d["recovery"]) == span
-    assert 20 < d["now"]["fitness"]["ctl"] < 120
-    assert all(p["now"] for p in d["ride"]["curve"])
+    d = analysis.dashboard(db, today)
+    json.dumps(d, allow_nan=False)
+    assert len(d["days"]) == 400 and d["days"][-1]["date"] == "2026-01-15"
+    assert 20 < d["days"][-1]["ctl"] < 120
+    assert d["target"][0] <= d["target"][1]
+    assert all(r["advice"] in d["advice"] for r in d["days"])
+    assert any(i["factor"] == "sleep" and i["target"] == "hrv" and i["diff"] > 0 for i in d["insights"])
+    ride = next(a for a in d["activities"] if a["sport"] == "ride")
+    assert sum(ride["zones"]) == pytest.approx(1, abs=.01)
+
+
+def test_load_target_keeps_ratio_and_respects_recovery():
+    low, high = m.load_target([50] * 40, 70)
+    assert (300 + low) / ((27 * 50 + low) / 4) == pytest.approx(0.8) or low == 0
+    assert high == 75  # 1,5-facher Höchstwert des Monats
+    assert m.load_target([50] * 40, 30)[1] == 25
+    assert m.load_target([50] * 10, 70) is None
+
+
+def test_insights_ignore_noise():
+    assert m.group_difference([(i % 2, 50 + i % 7) for i in range(100)], 1) is None
+    assert m.group_difference([(i % 2, 50 + 5 * (i % 2) + i % 3) for i in range(100)], 1)["diff"] == pytest.approx(5, abs=.2)

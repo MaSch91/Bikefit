@@ -61,7 +61,11 @@ Liefern beide Quellen denselben Wert, zählt Garmin. Überlappende Einheiten zä
 | Fitness, Ermüdung, Form | CTL über 42 Tage, ATL über 7 Tage, TSB = CTL minus ATL vom Vortag |
 | ACWR | Last der letzten 7 Tage geteilt durch den Wochenschnitt aus 28 Tagen |
 | Monotonie, Strain | Mittel durch Streuung der 7 Tage, Wochenlast × Monotonie |
-| Recovery-Score | HRV 40 %, Schlaf 35 %, Ruhepuls 25 %. HRV und Ruhepuls gegen die eigene 60-Tage-Basis (50 = normal) |
+| Recovery-Score | HRV 40 %, Schlaf 35 %, Ruhepuls 25 %. HRV und Ruhepuls gegen die eigene 60-Tage-Basis (50 = normal). Ab 60 bereit für harte Einheiten, unter 35 Erholung |
+| Sinnvolle Last heute | Spanne, in der ACWR zwischen 0,8 und 1,3 bleibt. Unter 60 Recovery sinkt die Obergrenze auf 60 %, unter 35 auf höchstens 25 |
+| Formplaner | dieselbe CTL- und ATL-Rechnung, 14 Tage mit geplanter Last fortgeschrieben |
+| Was deine Erholung bewegt | HRV und Ruhepuls an Tagen mit viel gegen wenig Schlaf, Vortageslast und nach Einschlafzeit, 180 Tage. Angezeigt nur bei klarem Unterschied (t ≥ 3), kein Beweis für eine Ursache |
+| Zielzeiten | Riegel-Formel, Schwellenpace gilt als Tempo für eine Stunde |
 | HRV-Normalbereich | 60-Tage-Mittel ± halbe Standardabweichung, logarithmiert |
 | Schlafdefizit | fehlende Stunden der letzten 14 Tage |
 | Aerobe Entkopplung | Leistung oder Tempo pro Herzschlag, erste gegen zweite Hälfte, ab 40 Minuten |
@@ -77,4 +81,7 @@ Die Hinweise sind eine Orientierung fürs Training und keine medizinische Beratu
 
 ```bash
 .venv/bin/python -m pytest
+node --test tests/stats.test.mjs
 ```
+
+Die Schrift Archivo liegt bei und steht unter der SIL Open Font License (`app/static/archivo-LICENSE.txt`).
