@@ -1,4 +1,4 @@
-# Der App-Name muss weltweit eindeutig sein, `fly launch` fragt danach.
+# Den endgültigen Namen setzt deploy.sh, dieser hier ist nur ein Platzhalter.
 app = "mein-sport-monitor"
 primary_region = "fra"
 

@@ -3,3 +3,7 @@ tests
 __pycache__
 .env
 .venv
+deploy.sh
+fly.toml
+*.md
+.pytest_cache

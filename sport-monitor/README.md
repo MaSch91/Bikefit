@@ -18,23 +18,16 @@ Danach http://localhost:8000 öffnen. Ohne `DEMO=1` startet die App leer für ec
 
 ## In die Cloud bringen (Fly.io)
 
-Jeder Anbieter mit Docker, HTTPS und dauerhaftem Volume funktioniert. Für Fly.io liegt `fly.toml` bei:
+Jeder Anbieter mit Docker, HTTPS und dauerhaftem Volume funktioniert. Für Fly.io übernimmt GitHub
+die Arbeit: `.github/workflows/deploy.yml` testet bei jedem Push und startet danach `deploy.sh`. Das
+legt App, Volume (3 GB, Frankfurt) und `SECRET_KEY` beim ersten Mal an und liefert aus. Nötig sind zwei
+Secrets im Repository unter Settings, Secrets and variables, Actions:
 
-```bash
-fly launch --copy-config --no-deploy
-```
+- `FLY_API_TOKEN`: Token der Organisation aus dem Fly-Dashboard (Organisation wählen, dann Tokens)
+- `APP_PASSWORD`: Passwort für die Anmeldung, mindestens 10 Zeichen
 
-```bash
-fly volumes create data --size 3 --region fra
-```
-
-```bash
-fly secrets set APP_PASSWORD='<langes Passwort>' SECRET_KEY="$(openssl rand -hex 32)"
-```
-
-```bash
-fly deploy --ha=false
-```
+Die Adresse steht danach in der Zusammenfassung des Laufs. Die Repository-Variablen `FLY_APP` und
+`FLY_ORG` ändern Name und Organisation. Ein neues Passwort gilt ab dem nächsten Lauf.
 
 Es darf nur eine Instanz laufen, weil SQLite auf dem Volume liegt. Wird `SECRET_KEY` geändert,
 muss Garmin neu verbunden werden. Für Backups die Volume-Snapshots des Anbieters nutzen.
